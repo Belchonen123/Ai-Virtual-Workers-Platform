@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { ConditionalPublicChatbot } from "@/components/public/ConditionalPublicChatbot";
+import { ThemeProvider } from "@/components/theme-provider";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_KEYWORDS,
@@ -74,14 +74,13 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full scroll-smooth antialiased`}
     >
-      <body className="min-h-full flex flex-col">
-        <Script id="color-scheme" strategy="beforeInteractive">
-          {`(function(){function t(){document.documentElement.classList.toggle("dark",window.matchMedia("(prefers-color-scheme: dark)").matches)}t();try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",t)}catch(e){window.matchMedia("(prefers-color-scheme: dark)").addListener(t)}})();`}
-        </Script>
-        <ConvexClientProvider>
-          {children}
-          <ConditionalPublicChatbot />
-        </ConvexClientProvider>
+      <body className="flex min-h-full flex-col">
+        <ThemeProvider>
+          <ConvexClientProvider>
+            {children}
+            <ConditionalPublicChatbot />
+          </ConvexClientProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useTheme } from "next-themes";
+import { useEffect, useRef, useState } from "react";
 import { Toaster, toast } from "sonner";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -122,11 +123,24 @@ function useDashboardToastSubscriptions() {
 
 export function DashboardToastHost() {
   useDashboardToastSubscriptions();
+  const { resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const toasterTheme =
+    mounted && resolvedTheme === "dark"
+      ? "dark"
+      : mounted && resolvedTheme === "light"
+        ? "light"
+        : "system";
 
   return (
     <Toaster
       position="bottom-right"
-      theme="system"
+      theme={toasterTheme}
       richColors
       closeButton
       offset={16}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AppearanceThemeSection } from "@/components/appearance-theme-section";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { SettingsWebhookForm } from "@/components/dashboard/SettingsWebhookForm";
 import { publicPageMeta } from "@/lib/page-metadata";
@@ -29,6 +30,8 @@ export default function PublicSettingsPage() {
             production tenant isolation until auth ships.
           </p>
         </header>
+
+        <AppearanceThemeSection />
 
         <section className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-5 text-sm leading-relaxed text-muted-foreground">
           <h2 className="text-base font-semibold text-foreground">Outbound webhook</h2>

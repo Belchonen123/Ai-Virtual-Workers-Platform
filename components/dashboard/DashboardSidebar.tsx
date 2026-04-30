@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "dashboard-sidebar-collapsed";
@@ -84,7 +85,7 @@ export function DashboardSidebar() {
     <aside
       className={cn(
         "flex h-screen shrink-0 flex-col border-r border-border/40 transition-[width] duration-200 ease-out",
-        "bg-muted/25 text-foreground dark:bg-muted/10",
+        "bg-muted/[0.22] text-foreground backdrop-blur-[2px] dark:bg-muted/12",
         collapsed ? "w-14" : "w-[13.5rem]",
       )}
     >
@@ -183,6 +184,14 @@ export function DashboardSidebar() {
           );
         })}
       </nav>
+      <div
+        className={cn(
+          "mt-auto shrink-0 border-t border-border/35 p-2",
+          collapsed ? "flex justify-center" : "",
+        )}
+      >
+        <ThemeToggle layout={collapsed ? "vertical" : "horizontal"} />
+      </div>
     </aside>
   );
 }

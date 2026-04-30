@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { AppearanceThemeSection } from "@/components/appearance-theme-section";
 import { SettingsWebhookForm } from "@/components/dashboard/SettingsWebhookForm";
 
 export const metadata: Metadata = {
@@ -18,6 +19,7 @@ export default function SettingsPage() {
           Workspace preferences, integrations, and billing.
         </p>
       </div>
+      <AppearanceThemeSection />
       <SettingsWebhookForm />
     </div>
   );
