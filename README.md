@@ -1,37 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Virtual Workers Platform
 
-## Getting Started
+Product-facing app (**Actualizer**): AI workers that run **voice** calls (Retell) and **browser** automation (Browser Use), with a Convex backend for realtime tasks, transcripts, and captured data.
 
-First, run the development server:
+**Repository:** [github.com/Belchonen123/Ai-Virtual-Workers-Platform](https://github.com/Belchonen123/Ai-Virtual-Workers-Platform)
+
+## Stack
+
+- **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS
+- **Backend:** [Convex](https://convex.dev) (queries, mutations, actions, HTTP routes)
+- **Voice:** [Retell AI](https://retellai.com) outbound/inbound agents
+- **LLM:** Anthropic (Convex actions + optional Next.js marketing chat)
+- **Browser automation:** Self-hosted runner under `services/browser-use-runner` (see that folder’s README)
+
+## Prerequisites
+
+- Node.js 20+
+- npm
+- Convex account (`npx convex dev` links this project to a dev deployment)
+- API keys as described in `.env.example`
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
+# Edit .env.local: Convex URLs, ANTHROPIC_API_KEY, RETELL_API_KEY,
+# RETELL_OUTBOUND_FROM_NUMBER (E.164 caller ID from Retell), etc.
+
+# Push server-side secrets from .env.local to your Convex deployment:
+npm run convex:env:push
+
+# Convex + Next together (recommended for local dev):
+npm run dev:with-convex
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). The dashboard lives under `/dashboard`; public marketing and demo flows use the main routes (`/demo`, `/pricing`, etc.).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Purpose |
+| -------- | ------- |
+| `npm run dev` | Next.js only |
+| `npm run convex:dev` | Convex codegen/watch only |
+| `npm run dev:with-convex` | Convex + Next in one process |
+| `npm run convex:env:push` | Sync selected vars from `.env.local` → Convex |
+| `npm run build` | Production build |
+| `npm run lint` | ESLint |
 
-## Learn More
+## Environment notes
 
-To learn more about Next.js, take a look at the following resources:
+- **Never commit** `.env.local` or `.env.convex.local` — they are gitignored.
+- Use **`.env.example`** (and **`.env.convex.example`**) as templates.
+- Voice outbound calls require **`RETELL_OUTBOUND_FROM_NUMBER`** on the Convex deployment (not only in Next.js).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Repo layout (high level)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Path | Role |
+| ---- | ---- |
+| `app/` | Next.js routes (marketing, dashboard, API routes) |
+| `convex/` | Schema, functions, Retell webhooks, Browser Use hooks |
+| `components/` | UI (marketing, dashboard, demo) |
+| `lib/` | Shared helpers, site config, templates |
+| `services/browser-use-runner/` | Optional Node runner for browser automation |
 
-## Deploy on Vercel
+## Deploy
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **Next.js:** Vercel or any Node host; set `NEXT_PUBLIC_*` and server env vars per `.env.example`.
+- **Convex:** `npx convex deploy` for production (after configuring prod deployment and secrets in the Convex dashboard).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-# Ai-Virtual-Workers-Platform
+## License
+
+Private project unless otherwise noted.
