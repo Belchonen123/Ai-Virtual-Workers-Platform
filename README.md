@@ -65,7 +65,8 @@ Open [http://localhost:3000](http://localhost:3000). The dashboard lives under `
 
 ## Deploy
 
-- **Next.js:** Vercel or any Node host; set `NEXT_PUBLIC_*` and server env vars per `.env.example`.
+- **Vercel (monorepo):** Root **`vercel.json`** declares **`experimentalServices`**: Next.js at `/` and **`browser-use-runner`** under **`/_browser-use-runner`**. Redeploy/import after committing that file. Set Convex **`BROWSER_USE_RUNNER_URL`** to the full runner endpoint (include **`/run`**), e.g. `https://<your-deployment>.vercel.app/_browser-use-runner/run`, plus **`BROWSER_USE_RUNNER_SECRET`** on both Convex and the runner. The runner uses Playwright/Chromium; if Vercel’s runner service fails to build or run, host **`services/browser-use-runner`** separately (e.g. Fly.io — see that folder’s README).
+- **Next.js:** Any Node host; set `NEXT_PUBLIC_*` and server env vars per `.env.example`.
 - **Convex:** `npx convex deploy` for production (after configuring prod deployment and secrets in the Convex dashboard).
 
 ## License
