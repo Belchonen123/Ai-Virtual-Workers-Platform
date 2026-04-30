@@ -48,10 +48,7 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
     task ? { id: task.workerId } : "skip",
   );
 
-  const isDemoSimulation =
-    worker?.configuration &&
-    typeof worker.configuration === "object" &&
-    (worker.configuration as { demo?: boolean }).demo === true;
+  const isSimulatedRun = task.triggerSource === "browser_simulation";
 
   if (session === undefined || task === undefined || worker === undefined) {
     return <DetailLoadingSkeleton />;
@@ -103,7 +100,7 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-10">
-      {isDemoSimulation ? (
+      {isSimulatedRun ? (
         <div
           role="note"
           className="rounded-lg border border-primary/25 bg-primary/[0.06] px-4 py-3 text-sm text-foreground"

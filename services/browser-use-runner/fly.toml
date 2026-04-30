@@ -1,9 +1,22 @@
-# Fly.io — copy or customize (e.g. `app` name, region, VM size).
-# Deploy from this directory: `fly launch` (if new) or `fly deploy`
-# Set secrets: `fly secrets set ANTHROPIC_API_KEY=sk-ant-... BROWSER_USE_RUNNER_SECRET=...`
+# Fly.io — Browser Use runner (Playwright + Chromium)
+#
+# This app name matches your Fly dashboard: ai-virtual-workers-platform
+# Deploy from THIS directory:
+#   cd services/browser-use-runner && fly deploy
+#
+# Secrets (if not already set):
+#   fly secrets set ANTHROPIC_API_KEY=sk-ant-... BROWSER_USE_RUNNER_SECRET=...
+#
+# Convex env (Settings → Environment Variables or npm run convex:env:push):
+#   BROWSER_USE_RUNNER_URL = https://ai-virtual-workers-platform.fly.dev/run
+#   BROWSER_USE_RUNNER_SECRET = (same as Fly)
+#   BROWSER_LIVE_INGEST_URL = https://<deployment>.convex.site/browser-live-step
+#
+# Dashboard showed 256MB / 2 machines — redeploy after merging so [[vm]] below
+# applies (1024MB recommended for Chromium). Use Machines tab to scale to 1 machine if duplicated.
 
-app = "your-browser-use-runner"
-primary_region = "iad"
+app = "ai-virtual-workers-platform"
+primary_region = "ams"
 
 [build]
 
@@ -14,14 +27,15 @@ primary_region = "iad"
   auto_start_machines = true
   min_machines_running = 0
 
+# If health checks flap right after machine wake, bump grace_period (e.g. "60s" / "120s").
 [[http_service.checks]]
-  interval = "30s"
+  interval = "10s"
   timeout = "5s"
-  grace_period = "2m"
+  grace_period = "30s"
   method = "GET"
   path = "/healthz"
 
 [[vm]]
-  memory = "2048mb"
   cpu_kind = "shared"
-  cpus = 2
+  cpus = 1
+  memory = "1024mb"
