@@ -1,0 +1,17 @@
+{
+  "name": "browser-use-runner",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "healthcheck": "node -e \"const p=process.env.PORT||8080;fetch('http://127.0.0.1:'+p+'/healthz').then(r=>r.json()).then(j=>process.exit(j.ok?0:1)).catch(()=>process.exit(1))\"",
+    "postinstall": "npx playwright install chromium"
+  },
+  "dependencies": {
+    "browser-use": "0.6.0"
+  }
+}

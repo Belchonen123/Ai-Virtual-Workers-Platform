@@ -1,0 +1,27 @@
+# Fly.io — copy or customize (e.g. `app` name, region, VM size).
+# Deploy from this directory: `fly launch` (if new) or `fly deploy`
+# Set secrets: `fly secrets set ANTHROPIC_API_KEY=sk-ant-... BROWSER_USE_RUNNER_SECRET=...`
+
+app = "your-browser-use-runner"
+primary_region = "iad"
+
+[build]
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "2m"
+  method = "GET"
+  path = "/healthz"
+
+[[vm]]
+  memory = "2048mb"
+  cpu_kind = "shared"
+  cpus = 2
