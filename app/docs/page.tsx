@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { publicPageMeta } from "@/lib/page-metadata";
+import { getSiteOrigin } from "@/lib/site-config";
 
 export const metadata: Metadata = publicPageMeta({
   title: "API reference",
@@ -10,8 +11,7 @@ export const metadata: Metadata = publicPageMeta({
   path: "/docs",
 });
 
-const base =
-  process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
+const base = getSiteOrigin();
 
 const code = "rounded-md bg-muted/80 px-2 py-0.5 font-mono text-[13px] text-foreground";
 

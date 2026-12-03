@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import {
   DEFAULT_DESCRIPTION,
   DEFAULT_KEYWORDS,
+  getSiteOrigin,
   SITE_NAME,
   TAGLINE,
 } from "@/lib/site-config";
@@ -22,9 +23,7 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const metadataBase = new URL(
-  process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-);
+const metadataBase = new URL(getSiteOrigin());
 
 export const metadata: Metadata = {
   metadataBase,

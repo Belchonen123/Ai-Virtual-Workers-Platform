@@ -1,18 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 
+import {
+  MAX_CHAT_BODY_CHARS,
+  parseChatRequest,
+} from "@/lib/chat-request";
+import { getSiteOrigin } from "@/lib/site-config";
+
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514";
 /** Keeps widget replies tight; model also gets brevity rules in the system prompt. */
 const MAX_OUTPUT_TOKENS = 640;
 
-function siteOrigin(): string {
-  return (
-    process.env.NEXT_PUBLIC_APP_URL ?? "https://actualizer.app"
-  ).replace(/\/$/, "");
-}
-
 function buildSystemPrompt(): string {
-  const o = siteOrigin();
+  const o = getSiteOrigin();
   return `You are the Actualizer assistant on the public marketing site. Tone: friendly, direct, professional (not salesy).
 
 ## Reply format (always)
@@ -65,49 +65,59 @@ The widget opens with **Get a callback** — **name** and **email** required, **
 You are Claude; only mention the model if asked briefly.`;
 }
 
-type ChatMessage = { role: "user" | "assistant"; content: string };
-
 export async function POST(req: Request) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
-      { error: "Chat is not configured (ANTHROPIC_API_KEY)." },
+      { error: "Chat is not available right now. Please use the contact form." },
       { status: 503 },
     );
   }
 
-  let body: { messages?: ChatMessage[] };
+  let body: unknown;
   try {
-    body = (await req.json()) as { messages?: ChatMessage[] };
+    const raw = await req.text();
+    if (raw.length > MAX_CHAT_BODY_CHARS) {
+      return NextResponse.json(
+        { error: "This conversation is too long. Please start a new chat." },
+        { status: 413 },
+      );
+    }
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const messages = body.messages?.filter(
-    (m) =>
-      (m.role === "user" || m.role === "assistant") &&
-      typeof m.content === "string",
-  );
-  if (!messages?.length) {
-    return NextResponse.json({ error: "messages required" }, { status: 400 });
+  const parsed = parseChatRequest(body);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   }
 
-  const anthropic = new Anthropic({ apiKey });
-  const res = await anthropic.messages.create({
-    model: MODEL,
-    max_tokens: MAX_OUTPUT_TOKENS,
-    system: buildSystemPrompt(),
-    messages: messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
-  });
+  try {
+    const anthropic = new Anthropic({ apiKey });
+    const res = await anthropic.messages.create({
+      model: MODEL,
+      max_tokens: MAX_OUTPUT_TOKENS,
+      system: buildSystemPrompt(),
+      messages: parsed.messages,
+    });
 
-  const text = res.content.find((b) => b.type === "text");
-  const reply =
-    text && text.type === "text"
-      ? text.text
-      : "Sorry — I could not generate a reply.";
+    const text = res.content.find((b) => b.type === "text");
+    const reply =
+      text && text.type === "text"
+        ? text.text
+        : "Sorry — I could not generate a reply.";
 
-  return NextResponse.json({ reply });
+    return NextResponse.json({ reply });
+  } catch (e) {
+    // Never pass provider error text (which can include account details) to visitors.
+    console.error("[api/chat] model request failed", e);
+    return NextResponse.json(
+      {
+        error:
+          "The assistant is having trouble right now. Please try again in a moment, or use the contact form.",
+      },
+      { status: 502 },
+    );
+  }
 }

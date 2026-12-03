@@ -7,7 +7,6 @@ import {
   CalendarPlus,
   ExternalLink,
   FileText,
-  GitBranch,
   Mail,
   Megaphone,
   Plus,

@@ -81,6 +81,7 @@ export function LeadStagePicker({
           <button
             type="button"
             role="option"
+            aria-selected={!value}
             className="flex w-full items-center px-3 py-2 text-left text-[12px] text-muted-foreground hover:bg-muted/50"
             onClick={() => void pick(undefined)}
           >
@@ -91,6 +92,7 @@ export function LeadStagePicker({
               key={s.key}
               type="button"
               role="option"
+              aria-selected={value === s.key}
               className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/50"
               onClick={() => void pick(s.key)}
             >

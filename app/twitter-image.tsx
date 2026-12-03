@@ -2,8 +2,6 @@ import { ImageResponse } from "next/og";
 
 import { DEFAULT_DESCRIPTION, SITE_NAME, TAGLINE } from "@/lib/site-config";
 
-export const runtime = "edge";
-
 export const alt = `${SITE_NAME} — ${TAGLINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -34,7 +32,7 @@ export default async function TwitterImage() {
             maxWidth: 900,
           }}
         >
-          {SITE_NAME} — {TAGLINE}
+          {`${SITE_NAME} — ${TAGLINE}`}
         </div>
         <div
           style={{
