@@ -97,7 +97,21 @@ export type FollowUpPlan = {
   senderName: string;
   /** Products or topic to build the list from; empty when no list was promised. */
   researchQuery: string;
+  /** Agreed meeting time as local wall time "YYYY-MM-DDTHH:mm", or "" when none was agreed. */
+  appointmentLocal: string;
+  appointmentPurpose: string;
+  /** True when someone is expected to call or get back to the person. */
+  callbackRequested: boolean;
+  /** When to call back as "YYYY-MM-DDTHH:mm", or "" when no specific time was given. */
+  callbackLocal: string;
+  callbackNote: string;
 };
+
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+function localTime(value: unknown): string {
+  const t = str(value, 20);
+  return LOCAL_TIME.test(t) ? t.slice(0, 16) : "";
+}
 
 export function parseFollowUpPlan(text: string): FollowUpPlan {
   const parsed = JSON.parse(stripFences(text)) as unknown;
@@ -113,6 +127,11 @@ export function parseFollowUpPlan(text: string): FollowUpPlan {
     senderCompany: str(o.senderCompany, 80),
     senderName: str(o.senderName, 60),
     researchQuery: str(o.researchQuery, 200),
+    appointmentLocal: localTime(o.appointmentLocal),
+    appointmentPurpose: str(o.appointmentPurpose, 160),
+    callbackRequested: o.callbackRequested === true,
+    callbackLocal: localTime(o.callbackLocal),
+    callbackNote: str(o.callbackNote, 200),
   };
 }
 

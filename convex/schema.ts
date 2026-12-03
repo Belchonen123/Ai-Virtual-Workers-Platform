@@ -826,6 +826,10 @@ export default defineSchema({
     interactionSummary: v.optional(v.string()),
     /** Short human-readable line: what the browser is doing now. */
     actionLine: v.optional(v.string()),
+    /** Browser Use Cloud run behind this session (for the event log and Stop). */
+    cloudRunId: v.optional(v.string()),
+    /** Browser Use live view link; cleared when the run ends. Anyone with it can drive the browser. */
+    liveViewUrl: v.optional(v.string()),
     log: v.string(),
     updatedAt: v.number(),
     createdAt: v.number(),

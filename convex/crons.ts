@@ -21,4 +21,11 @@ crons.interval(
   internal.liveVoiceCallActions.reconcileOpenCalls,
 );
 
+// Without this, a workflow or sequence that reaches a "wait" step never resumes.
+crons.interval(
+  "wake waiting workflow runs",
+  { minutes: 1 },
+  internal.workflowRunner.wakeWaitingRuns,
+);
+
 export default crons;

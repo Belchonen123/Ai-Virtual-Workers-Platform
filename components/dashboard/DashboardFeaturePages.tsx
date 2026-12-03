@@ -20,6 +20,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SchedulePanel } from "@/components/dashboard/SchedulePanel";
 
 type FunnelStage =
   | { kind: "call_ended"; dispositions?: string[] }
@@ -293,12 +294,8 @@ export function SequencesPage() {
 export function CalendarsPage() {
   const calendars = useQuery(api.calendars.listForDefaultWorkspace, {});
   const create = useMutation(api.calendars.create);
-  const update = useMutation(api.calendars.update);
   const [name, setName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [googleFor, setGoogleFor] = useState<Id<"calendars"> | null>(null);
-  const [googleEmail, setGoogleEmail] = useState("");
-  const [googleCalendarId, setGoogleCalendarId] = useState("primary");
 
   async function onCreate() {
     const n = name.trim();
@@ -320,29 +317,10 @@ export function CalendarsPage() {
     toast.success("Calendar created");
   }
 
-  async function connectGoogle(cal: NonNullable<typeof calendars>[number]) {
-    await update({
-      calendarId: cal._id,
-      externalCalendars: [
-        ...((cal.externalCalendars as Record<string, unknown>[] | undefined) ?? []).filter(
-          (x) => x.provider !== "google",
-        ),
-        {
-          provider: "google",
-          accountEmail: googleEmail.trim() || cal.ownerEmail,
-          calendarId: googleCalendarId.trim() || "primary",
-          connectedAt: Date.now(),
-          status: "connected",
-        },
-      ],
-    });
-    setGoogleFor(null);
-    toast.success("Google calendar connected");
-  }
-
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <Header title="Calendars" description="Create booking calendars, publish booking links, and attach Google calendars for busy-time sync." />
+      <Header title="Calendars" description="Your schedule, including what voice workers arranged on calls. Create booking calendars and share their links." />
+      <SchedulePanel />
       <div className={cn(panel, "grid gap-3 md:grid-cols-[1fr_1fr_auto]")}>
         <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Calendar name" />
         <input className={input} value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="owner@example.com" />
@@ -358,9 +336,6 @@ export function CalendarsPage() {
           <Empty>No calendars yet. Create one above.</Empty>
         ) : (
           calendars.map((cal) => {
-            const google = ((cal.externalCalendars as Record<string, unknown>[] | undefined) ?? []).find(
-              (x) => x.provider === "google",
-            );
             return (
               <div key={cal._id} className={panel}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -369,31 +344,14 @@ export function CalendarsPage() {
                     <p className="text-sm text-muted-foreground">
                       /book/{cal.slug} · {cal.ownerEmail} · {cal.slotDurationMinutes} min
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Google: {google ? `${String(google.accountEmail)} (${String(google.calendarId)})` : "not connected"}
-                    </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Link href={`/book/${cal.slug}`} target="_blank" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-2")}>
                       <ExternalLink className="size-4" />
                       Booking link
                     </Link>
-                    <Button type="button" size="sm" variant="secondary" onClick={() => {
-                      setGoogleFor(cal._id);
-                      setGoogleEmail(cal.ownerEmail);
-                      setGoogleCalendarId("primary");
-                    }}>
-                      Connect Google
-                    </Button>
                   </div>
                 </div>
-                {googleFor === cal._id ? (
-                  <div className="mt-4 grid gap-2 rounded-md border border-border/50 bg-muted/15 p-3 md:grid-cols-[1fr_1fr_auto]">
-                    <input className={input} value={googleEmail} onChange={(e) => setGoogleEmail(e.target.value)} placeholder="Google account email" />
-                    <input className={input} value={googleCalendarId} onChange={(e) => setGoogleCalendarId(e.target.value)} placeholder="Calendar ID or primary" />
-                    <Button type="button" onClick={() => void connectGoogle(cal)}>Save connection</Button>
-                  </div>
-                ) : null}
               </div>
             );
           })

@@ -1,5 +1,6 @@
 import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
 export const FOLLOW_UP_KIND = "post_call_follow_up";
@@ -96,10 +97,13 @@ export const update = internalMutation({
   handler: async (ctx, { rowId, structuredFields, extractionSummary, payload }) => {
     const row = await ctx.db.get(rowId);
     if (!row) return;
+    const merged = { ...(row.payload as Record<string, unknown>), ...payload };
+    // What was put on the calendar stays visible through every later status change.
+    const schedule = (merged.scheduleFields ?? {}) as Record<string, string>;
     await ctx.db.patch(rowId, {
-      structuredFields,
+      structuredFields: { ...structuredFields, ...schedule },
       extractionSummary,
-      payload: { ...(row.payload as Record<string, unknown>), ...payload },
+      payload: merged,
       capturedAt: Date.now(),
     });
   },
@@ -124,5 +128,144 @@ export const resolveContact = internalMutation({
       await ctx.db.patch(contact._id, { workspaceId, updatedAt: Date.now() });
     }
     return { contactId: contact._id, workspaceId };
+  },
+});
+
+/** The calendar bookings from calls land on, and its time zone (used to read "Tuesday at 2"). */
+export const scheduleContext = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const calendars = await ctx.db.query("calendars").collect();
+    calendars.sort((a, b) => b.updatedAt - a.updatedAt);
+    const cal = calendars[0];
+    return { timeZone: cal?.timezone ?? "America/New_York", calendarName: cal?.name ?? null };
+  },
+});
+
+/**
+ * Puts what was agreed on a call where a person will see it:
+ * - an agreed meeting time becomes an appointment on the calendar;
+ * - a promised callback becomes a follow-up with a due date;
+ * - anything that could not be booked becomes a follow-up explaining why.
+ * Safe to run twice for the same task.
+ */
+export const applySchedule = internalMutation({
+  args: {
+    taskId: v.id("tasks"),
+    personName: v.string(),
+    appointmentStartAt: v.optional(v.number()),
+    appointmentLabel: v.optional(v.string()),
+    appointmentPurpose: v.optional(v.string()),
+    callbackDueAt: v.optional(v.number()),
+    callbackNote: v.optional(v.string()),
+    reviewNote: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<Record<string, string>> => {
+    const out: Record<string, string> = {};
+    const task = await ctx.db.get(args.taskId);
+    if (!task) return out;
+    const callLog = await ctx.db
+      .query("callLogs")
+      .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+      .first();
+    const contact = callLog?.contactId ? await ctx.db.get(callLog.contactId) : null;
+    const worker = await ctx.db.get(task.workerId);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const now = Date.now();
+    const who = args.personName.trim() || contact?.displayName || "the caller";
+
+    const addFollowUp = async (title: string, dueAt: number, priority: string) => {
+      const clean = title.trim().slice(0, 200);
+      if (contact) {
+        const open = await ctx.db
+          .query("followUps")
+          .withIndex("by_contactId_dueAt", (q) => q.eq("contactId", contact._id))
+          .collect();
+        if (open.some((f) => !f.completedAt && f.title === clean)) return;
+      }
+      await ctx.db.insert("followUps", {
+        title: clean,
+        dueAt,
+        priority,
+        createdAt: now,
+        workspaceId,
+        ...(contact ? { contactId: contact._id } : {}),
+        ...(contact?.customerId ? { customerId: contact.customerId } : {}),
+      });
+    };
+
+    if (args.appointmentStartAt !== undefined) {
+      const marker = `task:${args.taskId}`;
+      const calendars = await ctx.db
+        .query("calendars")
+        .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+        .collect();
+      calendars.sort((a, b) => b.updatedAt - a.updatedAt);
+      const cal = calendars[0];
+      const label = args.appointmentLabel ?? "the agreed time";
+      if (!cal) {
+        await addFollowUp(`Book ${who} for ${label}: no calendar exists yet`, now, "high");
+        out.Calendar = "Not booked: create a calendar first. A follow-up was added.";
+      } else if (args.appointmentStartAt < now) {
+        await addFollowUp(`Confirm a meeting time with ${who} (the call gave a time in the past)`, now, "high");
+        out.Calendar = "Not booked: the time was unclear. A follow-up was added.";
+      } else {
+        const endAt = args.appointmentStartAt + cal.slotDurationMinutes * 60_000;
+        const existing = await ctx.db
+          .query("appointments")
+          .withIndex("by_calendarId_startAt", (q) => q.eq("calendarId", cal._id))
+          .collect();
+        const already = existing.find((a) => a.externalEventId === marker);
+        const clash = existing.find(
+          (a) =>
+            a.externalEventId !== marker &&
+            a.status.toLowerCase() !== "canceled" &&
+            a.startAt < endAt &&
+            a.endAt > args.appointmentStartAt!,
+        );
+        if (already) {
+          out.Calendar = `Booked ${label} on ${cal.name}`;
+        } else if (clash) {
+          await addFollowUp(`${who} asked for ${label}, but ${cal.name} is taken then. Offer another time`, now, "high");
+          out.Calendar = `Not booked: ${cal.name} is taken at ${label}. A follow-up was added.`;
+        } else {
+          const appointmentId = await ctx.db.insert("appointments", {
+            workspaceId,
+            calendarId: cal._id,
+            contactId: contact?._id,
+            ownerEmail: cal.ownerEmail.trim().toLowerCase(),
+            startAt: args.appointmentStartAt,
+            endAt,
+            status: "booked",
+            notes: `Booked by ${worker?.name ?? "a voice worker"} on a call${args.appointmentPurpose ? `: ${args.appointmentPurpose}` : ""}`,
+            externalEventId: marker,
+            createdAt: now,
+          });
+          await ctx.runMutation(internal.appointments.notifyAppointmentBooked, {
+            workspaceId,
+            contactId: contact?._id,
+            appointmentId: appointmentId as string,
+            title: cal.name,
+            startsAt: args.appointmentStartAt,
+            meta: { source: "voice_call", taskId: args.taskId },
+          });
+          out.Calendar = `Booked ${label} on ${cal.name}`;
+        }
+      }
+    }
+
+    if (args.callbackDueAt !== undefined) {
+      await addFollowUp(
+        `Follow up with ${who}${args.callbackNote ? `: ${args.callbackNote}` : ""}`,
+        args.callbackDueAt,
+        "normal",
+      );
+      out["Follow-up"] = `Added for ${who}`;
+    }
+
+    if (args.reviewNote) {
+      await addFollowUp(args.reviewNote, now, "high");
+    }
+    return out;
   },
 });

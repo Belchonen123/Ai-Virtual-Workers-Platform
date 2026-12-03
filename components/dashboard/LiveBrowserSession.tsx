@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "convex/react";
+import { useState } from "react";
+import { useAction, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -15,6 +16,24 @@ import {
   BrowserRunCrmPreview,
 } from "@/components/dashboard/browser-run-demo-viewport";
 import { cn } from "@/lib/utils";
+
+function StopRunButton({ taskId }: { taskId: Id<"tasks"> }) {
+  const stop = useAction(api.browserUseAutomation.stopCloudRun);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 text-xs")}
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void stop({ taskId }).finally(() => setBusy(false));
+      }}
+    >
+      {busy ? "Stopping…" : "Stop run"}
+    </button>
+  );
+}
 
 function ReasoningBlock({
   label,
@@ -107,6 +126,7 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
 
   const stepLabel =
     session.stepNumber != null ? `Step ${session.stepNumber}` : null;
+  const onCloud = Boolean(session.cloudRunId);
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-10">
@@ -122,10 +142,10 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
             portal with a moving pointer is{" "}
             <strong className="font-medium text-foreground">CSS-only</strong> motion,
             not a recording API. With{" "}
-            <span className="font-mono text-foreground/90">BROWSER_USE_RUNNER_URL</span>{" "}
-            configured, this page instead shows{" "}
-            <strong className="font-medium text-foreground">real Playwright</strong>{" "}
-            screenshots from your runner.
+            <span className="font-mono text-foreground/90">BROWSER_USE_API_KEY</span>{" "}
+            configured, this page instead shows the{" "}
+            <strong className="font-medium text-foreground">real browser</strong>{" "}
+            running on Browser Use, live.
           </p>
         </div>
       ) : null}
@@ -142,6 +162,7 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
               {stepLabel}
             </span>
           ) : null}
+          {running && onCloud ? <StopRunButton taskId={task._id} /> : null}
           {running ? (
             <span className="inline-flex items-center gap-2 font-medium text-primary">
               <span className="relative flex size-2">
@@ -223,10 +244,19 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
           <>
             <div className="space-y-4 lg:col-span-3">
               <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Screenshot (per step)
+                {onCloud ? "Live browser" : "Screenshot (per step)"}
               </p>
               <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
-                {frame ? (
+                {running && session.liveViewUrl ? (
+                  /* Watch-only: the frame ignores clicks and keys so a viewer cannot drive the browser. */
+                  <iframe
+                    src={session.liveViewUrl}
+                    title="Live view of the browser worker"
+                    className="pointer-events-none aspect-video w-full border-0 bg-background"
+                    allow="autoplay"
+                    tabIndex={-1}
+                  />
+                ) : frame ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={frame}
@@ -238,8 +268,12 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
                 ) : (
                   <div className="flex aspect-video items-center justify-center px-4 text-center text-sm text-muted-foreground">
                     {running
-                      ? "Waiting for the first screenshot from the runner…"
-                      : "No screenshot for this run."}
+                      ? onCloud
+                        ? "Starting a cloud browser…"
+                        : "Waiting for the first screenshot from the runner…"
+                      : onCloud
+                        ? "The run has ended. What the worker did is in the activity log, and the result is on the task."
+                        : "No screenshot for this run."}
                   </div>
                 )}
               </div>

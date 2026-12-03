@@ -127,3 +127,25 @@ export const listForCustomer = query({
       .collect();
   },
 });
+
+/** Every follow-up that is not done yet, most overdue first. */
+export const listOpen = query({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("followUps").withIndex("by_dueAt").collect();
+    const open = rows.filter((f) => !f.completedAt).slice(0, 100);
+    return await Promise.all(
+      open.map(async (f) => {
+        const contact = f.contactId ? await ctx.db.get(f.contactId) : null;
+        return {
+          _id: f._id,
+          title: f.title,
+          dueAt: f.dueAt,
+          priority: f.priority ?? null,
+          contactId: f.contactId ?? null,
+          contactName: contact?.displayName ?? null,
+        };
+      }),
+    );
+  },
+});
