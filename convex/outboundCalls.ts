@@ -38,7 +38,8 @@ type StartOutboundResult = {
  * On Retell API failure, the task is patched to `failed` with `errorMessage`.
  *
  * Env: `RETELL_API_KEY`, `RETELL_OUTBOUND_FROM_NUMBER` (E.164 caller id in your Retell account), optional `fromNumber` arg to override.
- * Worker must have `retellAgentId` (see `workerVoiceAgent.createAgentFromWorkerDescription`).
+ * If the worker has no `retellAgentId` yet, one is created from its description first
+ * (see `workerVoiceAgent.createAgentFromWorkerDescription`).
  */
 export const startOutboundRetellCall = action({
   args: {
@@ -55,11 +56,6 @@ export const startOutboundRetellCall = action({
     const worker = await ctx.runQuery(api.workers.get, { id: workerId });
     if (!worker) {
       throw new Error("Worker not found");
-    }
-    if (!worker.retellAgentId?.trim()) {
-      throw new Error(
-        "Worker has no Retell agent id. Create one before placing calls.",
-      );
     }
 
     const from =
@@ -78,6 +74,22 @@ export const startOutboundRetellCall = action({
 
     const to = normalizeToE164(toNumber);
 
+    // First call for this worker: build its voice agent from the description
+    // now, so nobody has to set one up by hand before placing a call.
+    let retellAgentId = worker.retellAgentId?.trim() ?? "";
+    if (!retellAgentId) {
+      if (!worker.description.trim()) {
+        throw new Error(
+          "This worker has no description yet. Open the worker, describe what it should say on the call, then run it again.",
+        );
+      }
+      const created: { retellAgentId: string } = await ctx.runAction(
+        api.workerVoiceAgent.createAgentFromWorkerDescription,
+        { workerId },
+      );
+      retellAgentId = created.retellAgentId;
+    }
+
     const taskId: Id<"tasks"> = await ctx.runMutation(
       internal.tasks.insertQueuedVoiceTask,
       {
@@ -91,7 +103,7 @@ export const startOutboundRetellCall = action({
       const call = await retell.call.createPhoneCall({
         from_number: from,
         to_number: to,
-        override_agent_id: worker.retellAgentId,
+        override_agent_id: retellAgentId,
         metadata: {
           convex_task_id: taskId,
           convex_worker_id: workerId,
