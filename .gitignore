@@ -72,3 +72,12 @@ ALL_APP_SOURCE_CODE.txt
 CODE-EXPORT-FOR-REVIEW.txt
 tmp-*
 logs/
+
+# --- ChatGPT Sites / vinext build state ---
+/dist/
+/.vinext/
+/.wrangler/
+/.sites-runtime/
+.dev.vars*
+/outputs/
+/work/

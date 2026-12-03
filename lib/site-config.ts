@@ -1,3 +1,5 @@
+import { runtimeEnv } from "./runtime-env";
+
 /** Used only when no environment variable gives us a public address. */
 export const FALLBACK_SITE_ORIGIN =
   "https://ai-virtual-workers-platform.vercel.app";
@@ -52,7 +54,8 @@ export function resolveSiteOrigin(env: OriginEnv): string {
 export function getSiteOrigin(): string {
   return resolveSiteOrigin({
     NODE_ENV: process.env.NODE_ENV,
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_APP_URL:
+      runtimeEnv("NEXT_PUBLIC_APP_URL") ?? process.env.NEXT_PUBLIC_APP_URL,
     VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
   });
 }

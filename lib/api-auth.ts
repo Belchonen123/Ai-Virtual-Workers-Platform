@@ -1,7 +1,10 @@
 import { api } from "@/convex/_generated/api";
 import { convexServer } from "@/lib/convex-server";
 
-const REQUIRE_API_AUTH = process.env.REQUIRE_API_AUTH === "1";
+/** Read per request: on Workers, settings are attached to the running Worker. */
+function apiAuthRequired(): boolean {
+  return process.env.REQUIRE_API_AUTH === "1";
+}
 
 export type ApiAuthResult =
   | { ok: true; scopes: string[] }
@@ -24,7 +27,7 @@ function extractApiKey(req: Request): string | undefined {
  * When `REQUIRE_API_AUTH=1`, requires `x-api-key` or `Authorization: Bearer <key>` and a valid Convex apiKeys row.
  */
 export async function requireApiAuth(req: Request): Promise<ApiAuthResult> {
-  if (!REQUIRE_API_AUTH) {
+  if (!apiAuthRequired()) {
     return { ok: true, scopes: ["read", "write", "export"] };
   }
 

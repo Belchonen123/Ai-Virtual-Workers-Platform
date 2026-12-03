@@ -11,6 +11,7 @@ import {
   SITE_NAME,
   TAGLINE,
 } from "@/lib/site-config";
+import { runtimeEnv } from "@/lib/runtime-env";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -79,7 +80,7 @@ export default function RootLayout({
           {`(function(){try{var k='actualizer-theme',t=localStorage.getItem(k)||'dark',d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();`}
         </Script>
         <ThemeProvider>
-          <ConvexClientProvider>
+          <ConvexClientProvider url={runtimeEnv("NEXT_PUBLIC_CONVEX_URL")}>
             {children}
             <ConditionalPublicChatbot />
           </ConvexClientProvider>

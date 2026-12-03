@@ -46,7 +46,7 @@ Only `NEXT_PUBLIC_CONVEX_URL` is needed to load the app. Voice calls need the Re
 | Command | Purpose |
 | ------- | ------- |
 | `npm run dev` | Next.js only |
-| `npm run dev:with-convex` | Convex and Next.js in one process |
+| `npm run dev:with-convex` | Convex and the app in one process |
 | `npm run convex:env:push` | Sync selected variables from `.env.local` to Convex |
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
@@ -73,11 +73,21 @@ This is a prototype **without sign-in**. Until that is added:
 | `lib/` | Shared helpers and their tests |
 | `services/browser-use-runner/` | Optional Node service for browser automation (see its README) |
 
-## Deploy
+## Deploy (ChatGPT Sites branch)
 
-- **Web app:** currently on Vercel. Set the variables from `.env.example`. `NEXT_PUBLIC_APP_URL` should be the public address of the site; if it is missing or set to localhost, the app falls back to the host's own address so social previews and links stay correct.
-- **Convex:** `npx convex deploy` after setting the production secrets in the Convex dashboard.
-- **Browser runner:** host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex.
+This branch (`sites-migration`) builds the app as a Cloudflare Worker with [vinext](https://github.com/cloudflare/vinext) for ChatGPT Sites. The `main` branch still builds with plain Next.js for Vercel.
+
+| Command | Purpose |
+| ------- | ------- |
+| `npm run install:ci` | Locked install (`npm ci`) |
+| `npm run dev` | vinext dev server on port 5173 |
+| `npm run build` | Builds the Worker to `dist/server/index.js` and assets to `dist/client` |
+| `npm start` | Runs the built Worker locally through Wrangler |
+
+- **Web app:** published by Codex with the Sites tools. `.openai/hosting.json` holds the Site identity; no D1 or R2 storage is used. Secrets are set on the Site, never in source.
+- **Public settings:** `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_APP_URL` are read when a request runs, so they can be set on the Site. The other `NEXT_PUBLIC_*` values are optional and are fixed at build time.
+- **Convex:** unchanged. `npx convex deploy` after setting the production secrets in the Convex dashboard.
+- **Browser runner:** host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex. The old Vercel route `/_browser-use-runner` does not exist on Sites.
 
 ## License
 
