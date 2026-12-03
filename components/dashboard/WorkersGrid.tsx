@@ -8,6 +8,7 @@ import { useAction, useQuery } from "convex/react";
 import { ShowDemoDataToggle } from "@/components/dashboard/ShowDemoDataToggle";
 import { useShowDemoDataPreference } from "@/hooks/useShowDemoDataPreference";
 import { splitDemoWorkers } from "@/lib/demo-workers";
+import { friendlyError } from "@/lib/friendly-error";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -143,9 +144,7 @@ export function WorkersGrid({
             `/dashboard/calls/live/${encodeURIComponent(result.retellCallId)}`,
           );
         } catch (e) {
-          toast.error(
-            e instanceof Error ? e.message : "Could not start outbound call",
-          );
+          toast.error(friendlyError(e, "Could not start the call"));
         } finally {
           setRunningWorkerId(null);
         }

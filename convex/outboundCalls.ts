@@ -130,12 +130,19 @@ export const startOutboundRetellCall = action({
         callStatus: call.call_status,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const raw = err instanceof Error ? err.message : String(err);
+      const status = (err as { status?: unknown } | null)?.status;
+      // Retell answers 404 when it cannot find the caller number (or the agent)
+      // in the account behind this API key. Say that, not "404 Not Found".
+      const message =
+        status === 404 || /^404/.test(raw)
+          ? `Retell could not place the call: the caller number ending ${from.slice(-4)} was not found in the Retell account. Check that the number still exists in Retell and belongs to the same account as the API key.`
+          : `Retell could not place the call: ${raw}`;
       await ctx.runMutation(internal.tasks.markVoiceTaskDispatchFailed, {
         taskId,
         errorMessage: message,
       });
-      throw err;
+      throw new Error(message);
     }
   },
 });
