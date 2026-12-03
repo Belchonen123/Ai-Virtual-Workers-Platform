@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="Web lead SMS and voice workflow">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e3a5f"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg1)" rx="12"/>
+  <text x="48" y="64" fill="#e2e8f0" font-family="system-ui,Segoe UI,sans-serif" font-size="22" font-weight="600">Web lead � SMS + branch</text>
+  <text x="48" y="98" fill="#94a3b8" font-family="system-ui,Segoe UI,sans-serif" font-size="14">Wait � SMS � Wait � If / else � Email or voice</text>
+  <rect x="48" y="130" width="544" height="40" rx="8" fill="#334155" stroke="#475569"/>
+  <rect x="48" y="190" width="544" height="40" rx="8" fill="#334155" stroke="#475569"/>
+  <rect x="48" y="250" width="260" height="72" rx="8" fill="#14532d" stroke="#22c55e"/>
+  <rect x="332" y="250" width="260" height="72" rx="8" fill="#713f12" stroke="#f59e0b"/>
+  <text x="64" y="156" fill="#cbd5e1" font-family="monospace" font-size="13">send_sms  �  wait 5m  �  if_condition</text>
+  <text x="64" y="216" fill="#cbd5e1" font-family="monospace" font-size="13">true: send_email  �  false: start_voice_call</text>
+</svg>

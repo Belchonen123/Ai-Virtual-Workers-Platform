@@ -1,7 +1,16 @@
-import { internalMutation, query } from "./_generated/server";
+import {
+  internalMutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { linkOutboundVoiceTaskToContact } from "./voiceCrmLink";
+import { mergeRetellTranscriptChunks } from "./retellTranscript";
+import { incrementContactInteraction } from "./contactStats";
+import { incrementCustomerCapturedCount } from "./customerStats";
+import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
 const uiPhaseValidator = v.union(
   v.literal("dialing"),
@@ -21,6 +30,18 @@ export const getByRetellCallId = query({
   },
 });
 
+/** Latest live row for a voice task (one outbound call per task in normal flows). */
+export const getByTaskId = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    return await ctx.db
+      .query("voiceLiveCalls")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .first();
+  },
+});
+
 /** @internal Seed live-call row when an outbound dial is created. */
 export const createLiveSession = internalMutation({
   args: {
@@ -34,6 +55,7 @@ export const createLiveSession = internalMutation({
       .withIndex("by_retellCallId", (q) => q.eq("retellCallId", retellCallId))
       .unique();
     const now = Date.now();
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     if (existing) {
       return existing._id;
     }
@@ -46,6 +68,7 @@ export const createLiveSession = internalMutation({
       retellCallStatus: "registered",
       updatedAt: now,
       createdAt: now,
+      workspaceId,
     });
   },
 });
@@ -60,7 +83,34 @@ type IngestArgs = {
   disconnectionReason?: string;
   startTimestamp?: number;
   endTimestamp?: number;
+  recordingUrl?: string;
 };
+
+/** Set `callLogs.recordingUrl` from Retell when present; never overwrite an existing URL. */
+async function patchCallLogRecordingIfNeeded(
+  ctx: MutationCtx,
+  args: { taskId: Id<"tasks">; retellCallId: string; recordingUrl?: string },
+): Promise<void> {
+  const url = args.recordingUrl?.trim();
+  if (!url) {
+    return;
+  }
+  const logs = await ctx.db
+    .query("callLogs")
+    .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+    .collect();
+  if (logs.length === 0) {
+    return;
+  }
+  const row =
+    logs.find((l) => l.retellCallId === args.retellCallId) ??
+    logs.reduce((a, b) => (a.createdAt >= b.createdAt ? a : b));
+  const existing = row.recordingUrl?.trim();
+  if (existing) {
+    return;
+  }
+  await ctx.db.patch(row._id, { recordingUrl: url });
+}
 
 async function syncLinkedTask(
   ctx: {
@@ -121,97 +171,183 @@ export const ingestRetellSnapshot = internalMutation({
     disconnectionReason: v.optional(v.string()),
     startTimestamp: v.optional(v.number()),
     endTimestamp: v.optional(v.number()),
+    recordingUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     const now = Date.now();
     const existing = await ctx.db
       .query("voiceLiveCalls")
       .withIndex("by_retellCallId", (q) => q.eq("retellCallId", args.retellCallId))
       .unique();
 
+    const transcriptMerged = mergeRetellTranscriptChunks(
+      existing?.transcript,
+      args.transcript,
+    );
+    const ingest = { ...args, transcript: transcriptMerged };
+
     if (existing) {
       await ctx.db.patch(existing._id, {
-        taskId: args.taskId,
-        workerId: args.workerId,
-        uiPhase: args.uiPhase,
-        transcript: args.transcript,
-        retellCallStatus: args.retellCallStatus,
-        disconnectionReason: args.disconnectionReason,
-        startTimestamp: args.startTimestamp,
-        endTimestamp: args.endTimestamp,
+        taskId: ingest.taskId,
+        workerId: ingest.workerId,
+        uiPhase: ingest.uiPhase,
+        transcript: ingest.transcript,
+        retellCallStatus: ingest.retellCallStatus,
+        disconnectionReason: ingest.disconnectionReason,
+        startTimestamp: ingest.startTimestamp,
+        endTimestamp: ingest.endTimestamp,
         updatedAt: now,
       });
     } else {
       await ctx.db.insert("voiceLiveCalls", {
-        retellCallId: args.retellCallId,
-        taskId: args.taskId,
-        workerId: args.workerId,
-        uiPhase: args.uiPhase,
-        transcript: args.transcript,
-        retellCallStatus: args.retellCallStatus,
-        disconnectionReason: args.disconnectionReason,
-        startTimestamp: args.startTimestamp,
-        endTimestamp: args.endTimestamp,
+        retellCallId: ingest.retellCallId,
+        taskId: ingest.taskId,
+        workerId: ingest.workerId,
+        uiPhase: ingest.uiPhase,
+        transcript: ingest.transcript,
+        retellCallStatus: ingest.retellCallStatus,
+        disconnectionReason: ingest.disconnectionReason,
+        startTimestamp: ingest.startTimestamp,
+        endTimestamp: ingest.endTimestamp,
         createdAt: now,
         updatedAt: now,
+        workspaceId,
       });
     }
 
-    await syncLinkedTask(ctx, args);
+    await syncLinkedTask(ctx, ingest);
 
-    if (args.uiPhase === "completed") {
-      const task = await ctx.db.get(args.taskId);
-      if (task) {
-        if (task.status === "failed") {
-          const existing = await ctx.db
-            .query("exceptions")
-            .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
-            .first();
-          let newExceptionId: Id<"exceptions"> | null = null;
-          if (!existing) {
-            newExceptionId = await ctx.db.insert("exceptions", {
-              workerId: args.workerId,
-              taskId: args.taskId,
-              severity: "medium",
-              category: "automation_failure",
-              status: "open",
-              title: "Voice task failed",
-              errorMessage: task.errorMessage,
-              detail: args.disconnectionReason,
-              createdAt: Date.now(),
-            });
-          }
-          if (newExceptionId) {
-            await ctx.scheduler.runAfter(
-              0,
-              internal.integrationWebhooks.deliverExceptionEvent,
-              { exceptionId: newExceptionId },
+    await patchCallLogRecordingIfNeeded(ctx, {
+      taskId: ingest.taskId,
+      retellCallId: ingest.retellCallId,
+      recordingUrl: ingest.recordingUrl,
+    });
+
+    if (ingest.uiPhase === "completed") {
+      /** Retell is at-least-once; skip one-shot side effects if we already finished. */
+      const wasAlreadyCompleted = existing?.uiPhase === "completed";
+
+      if (!wasAlreadyCompleted) {
+        // Order matters:
+        // 1. Create or find the contact by phone (linkOutboundVoiceTaskToContact)
+        // 2. Persist the transcript on capturedData
+        // 3. Schedule extraction → which writes structured fields AND promotes them onto
+        //    the contact (firstName/lastName/email/company/lastCallSummary). The contact
+        //    name "Caller +1..." gets replaced once extraction completes (~5-10s).
+
+        let contactId: Id<"contacts"> | null = null;
+        try {
+          contactId = await linkOutboundVoiceTaskToContact(ctx, {
+            taskId: ingest.taskId,
+            workerId: ingest.workerId,
+          });
+        } catch {
+          /* still complete call flow if CRM link fails */
+        }
+
+        const task = await ctx.db.get(ingest.taskId);
+        if (task) {
+          if (task.status === "failed") {
+            const existingEx = await ctx.db
+              .query("exceptions")
+              .withIndex("by_taskId", (q) => q.eq("taskId", ingest.taskId))
+              .first();
+            let newExceptionId: Id<"exceptions"> | null = null;
+            if (!existingEx) {
+              newExceptionId = await ctx.db.insert("exceptions", {
+                workerId: ingest.workerId,
+                taskId: ingest.taskId,
+                severity: "medium",
+                category: "automation_failure",
+                status: "open",
+                title: "Voice task failed",
+                errorMessage: task.errorMessage,
+                detail: ingest.disconnectionReason,
+                createdAt: Date.now(),
+                workspaceId,
+              });
+            }
+            if (newExceptionId) {
+              await ctx.scheduler.runAfter(
+                0,
+                internal.integrationWebhooks.deliverExceptionEvent,
+                { exceptionId: newExceptionId },
+              );
+            }
+          } else if (task.transcript?.trim()) {
+            const taskCaps = await ctx.db
+              .query("capturedData")
+              .withIndex("by_taskId", (q) => q.eq("taskId", ingest.taskId))
+              .collect();
+            const hasVoiceTranscript = taskCaps.some(
+              (c) => c.kind === "voice_transcript",
             );
-          }
-        } else if (task.transcript?.trim()) {
-          const cap = await ctx.db
-            .query("capturedData")
-            .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
-            .first();
-          if (!cap) {
-            await ctx.db.insert("capturedData", {
-              taskId: args.taskId,
-              workerId: args.workerId,
-              kind: "voice_transcript",
-              label: "Transcript excerpt",
-              payload: { text: task.transcript.slice(0, 4000) },
-              capturedAt: Date.now(),
-            });
+            if (!hasVoiceTranscript) {
+              const insertNow = Date.now();
+              let customerId: Id<"customers"> | undefined;
+              if (contactId) {
+                const co = await ctx.db.get(contactId);
+                customerId = co?.customerId;
+              }
+              await ctx.db.insert("capturedData", {
+                taskId: ingest.taskId,
+                workerId: ingest.workerId,
+                contactId: contactId ?? undefined,
+                ...(customerId ? { customerId } : {}),
+                kind: "voice_transcript",
+                label: "Transcript excerpt",
+                payload: { text: task.transcript.slice(0, 4000) },
+                capturedAt: insertNow,
+                workspaceId,
+              });
+              if (contactId) {
+                await incrementContactInteraction(ctx, contactId, insertNow);
+                if (customerId) {
+                  await incrementCustomerCapturedCount(ctx, customerId, insertNow);
+                }
+              }
+            }
           }
         }
-      }
 
-      await ctx.scheduler.runAfter(0, internal.integrationWebhooks.deliverTaskEvent, {
-        taskId: args.taskId,
-      });
-      await ctx.scheduler.runAfter(0, internal.taskStructuredExtract.runForTask, {
-        taskId: args.taskId,
-      });
+        const callLogRow = await ctx.db
+          .query("callLogs")
+          .withIndex("by_taskId", (q) => q.eq("taskId", ingest.taskId))
+          .first();
+        const taskAfter = await ctx.db.get(ingest.taskId);
+        await ctx.runMutation(internal.workflowDispatch.emit, {
+          workspaceId,
+          kind: "call.ended",
+          payload: {
+            taskId: ingest.taskId,
+            workerId: ingest.workerId,
+            contactId: contactId ?? undefined,
+            retellCallId: ingest.retellCallId,
+            uiPhase: ingest.uiPhase,
+            retellCallStatus: ingest.retellCallStatus,
+            disconnectionReason: ingest.disconnectionReason ?? undefined,
+            transcript: taskAfter?.transcript?.slice(0, 2000),
+            disposition: callLogRow?.disposition,
+            callLog: callLogRow
+              ? {
+                  _id: callLogRow._id,
+                  direction: callLogRow.direction,
+                  disposition: callLogRow.disposition,
+                  fromNumber: callLogRow.fromNumber,
+                  toNumber: callLogRow.toNumber,
+                }
+              : null,
+          },
+        });
+
+        await ctx.scheduler.runAfter(0, internal.integrationWebhooks.deliverTaskEvent, {
+          taskId: ingest.taskId,
+        });
+        await ctx.scheduler.runAfter(0, internal.taskStructuredExtract.runForTask, {
+          taskId: ingest.taskId,
+        });
+      }
     }
   },
 });

@@ -1,6 +1,7 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
 const taskTypeValidator = v.union(v.literal("voice"), v.literal("browser"));
 
@@ -118,6 +119,19 @@ export const expansionData = query({
   },
 });
 
+/**
+ * Re-run Claude structured extraction for a task (e.g. after a parse/API/skip failure).
+ * Schedules `internal.taskStructuredExtract.runForTask`.
+ */
+export const triggerStructuredExtraction = mutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    await ctx.scheduler.runAfter(0, internal.taskStructuredExtract.runForTask, {
+      taskId,
+    });
+  },
+});
+
 /** @internal Voice task in "queued" state before Retell accepts the outbound call. */
 export const insertQueuedVoiceTask = internalMutation({
   args: {
@@ -129,11 +143,13 @@ export const insertQueuedVoiceTask = internalMutation({
     if (!worker) {
       throw new Error("Worker not found");
     }
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "voice",
       status: "queued",
       triggerSource,
+      workspaceId,
     });
   },
 });
@@ -175,12 +191,14 @@ export const insertBrowserRunTask = internalMutation({
       throw new Error("Worker not found");
     }
     const now = Date.now();
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "browser",
       status: "in_progress",
       triggerSource,
       startedAt: now,
+      workspaceId,
     });
   },
 });
@@ -207,6 +225,12 @@ export const finishBrowserRunTask = internalMutation({
       errorMessage,
       transcript,
     });
+    if (status === "completed" || status === "failed") {
+      await ctx.db.patch(task.workerId, { lastRun: now });
+      await ctx.scheduler.runAfter(0, internal.integrationWebhooks.deliverTaskEvent, {
+        taskId,
+      });
+    }
   },
 });
 
@@ -228,7 +252,8 @@ export const create = mutation({
     if (!worker) {
       throw new Error("Worker not found");
     }
-    return await ctx.db.insert("tasks", args);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    return await ctx.db.insert("tasks", { ...args, workspaceId });
   },
 });
 

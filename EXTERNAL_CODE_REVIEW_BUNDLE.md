@@ -1,12 +1,12 @@
 # Virtual Worker Platform — consolidated source (external code review)
 
-_Auto-generated: 2026-04-30T02:39:06.234Z_
+_Auto-generated: 2026-04-30T04:50:15.177Z_
 
 **Excluded:** `node_modules` · `.next` · `package-lock.json` · `convex/_generated` · `.git` · other binary/assets not matched by extension filter.
 
 **Included extensions:** .ts, .tsx, .css, .json, .md, .svg
 
-**Files:** 102
+**Files:** 131
 
 
 
@@ -36,6 +36,9 @@ ANTHROPIC_API_KEY=
 # Optional override for `workerVoiceAgent.createAgentFromWorkerDescription` (default: claude-sonnet-4-20250514).
 # ANTHROPIC_MODEL=
 
+# Optional: protect `/admin` (Next.js only). First visit: /admin?key=<this value>. Leave unset for open access (dev).
+# ADMIN_SECRET=
+
 # --- Retell (voice, phone agents, calls) ---
 # Create a key in the Retell dashboard. Use this name only server-side (never NEXT_PUBLIC_*).
 # Next.js: put the value in `.env.local`. Convex actions: Settings → Environment Variables → RETELL_API_KEY.
@@ -53,7 +56,7 @@ RETELL_OUTBOUND_FROM_NUMBER=
 # --- Browser Use (self-hosted runner + Convex action) ---
 # Open-source TS library: https://www.npmjs.com/package/browser-use — uses ANTHROPIC_API_KEY on the runner host (no Browser Use Cloud).
 # 1) Deploy `services/browser-use-runner` (e.g. VPS/Docker). Set on the runner: ANTHROPIC_API_KEY, BROWSER_USE_RUNNER_SECRET, optional BROWSER_USE_ANTHROPIC_MODEL, PORT.
-# 2) In Convex dashboard: BROWSER_USE_RUNNER_URL=https://your-host/run and the same BROWSER_USE_RUNNER_SECRET.
+# 2) In Convex dashboard: BROWSER_USE_RUNNER_URL=https://your-host:8080/run (full URL including /run; runner default PORT=8080) and the same BROWSER_USE_RUNNER_SECRET.
 # 3) Live UI: set BROWSER_LIVE_INGEST_URL=https://<your-deployment>.convex.site/browser-live-step (same secret as runner for X-Browser-Live-Secret).
 # BROWSER_USE_RUNNER_URL=
 # BROWSER_USE_RUNNER_SECRET=
@@ -79,6 +82,29 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: app/admin/layout.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Admin",
+  description: "Internal demo analytics and session overview (not indexed).",
+  robots: { index: false, follow: false },
+};
+
+export default function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return children;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: app/admin/page.tsx
 ````````````````````````````````````````````````````````````````````````
 
@@ -86,27 +112,86 @@ This version has breaking changes — APIs, conventions, and file structure may 
 "use client";
 
 import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
 import Link from "next/link";
+import { api } from "@/convex/_generated/api";
+import { WORKER_TEMPLATES } from "@/lib/worker-templates";
+
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+function formatTime(ms: number) {
+  return new Date(ms).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function whoLabel(d: {
+  kind: "template" | "custom";
+  visitorPhone?: string;
+  scenarioText?: string;
+  templateId?: string;
+  task: { taskType: string } | null;
+}) {
+  const scenarioExcerpt =
+    d.scenarioText?.trim() && d.kind === "custom"
+      ? d.scenarioText.trim().slice(0, 180) +
+        (d.scenarioText.trim().length > 180 ? "…" : "")
+      : null;
+
+  if (d.visitorPhone?.trim()) {
+    return {
+      primary: `Voice · ${d.visitorPhone.trim()}`,
+      secondary: scenarioExcerpt,
+    };
+  }
+  if (d.task?.taskType === "browser") {
+    return { primary: "Browser demo", secondary: scenarioExcerpt };
+  }
+  if (d.task?.taskType === "voice") {
+    return {
+      primary: "Voice demo (number not stored on session)",
+      secondary: scenarioExcerpt,
+    };
+  }
+  return {
+    primary: "Public demo",
+    secondary: scenarioExcerpt,
+  };
+}
+
+function templateLabel(d: {
+  kind: "template" | "custom";
+  templateId?: string;
+}) {
+  if (d.kind === "custom") return "Custom scenario";
+  if (!d.templateId) return "—";
+  const t = WORKER_TEMPLATES.find((x) => x.id === d.templateId);
+  return t ? `${t.name} (${d.templateId})` : d.templateId;
+}
+
 export default function AdminPage() {
-  const demos = useQuery(api.demoSessions.listRecent, { limit: 80 });
-  const leads = useQuery(api.leads.listRecent, { limit: 80 });
+  const demos = useQuery(api.demoSessions.listRecentForAdmin, { limit: 100 });
+  const leads = useQuery(api.leads.listRecent, { limit: 120 });
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl flex-1 space-y-10 px-6 py-16">
+      <main className="page-enter mx-auto max-w-6xl flex-1 space-y-12 px-6 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Admin — inbound activity
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+              Private
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              Prospect activity
             </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Public demos and chatbot leads (guard this route before launch).
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              Public-site demos (voice + browser), structured captures from those runs,
+              and leads from the chatbot and contact form. Not indexed for search; use{" "}
+              <code className="rounded bg-muted px-1 py-px text-xs">ADMIN_SECRET</code>{" "}
+              in production to restrict access.
             </p>
           </div>
           <Link href="/dashboard" className={cn(buttonVariants({ variant: "outline" }))}>
@@ -114,48 +199,184 @@ export default function AdminPage() {
           </Link>
         </div>
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-foreground">Demo sessions</h2>
-          <div className="overflow-x-auto rounded-xl border border-border/60">
-            {demos === undefined ? (
-              <p className="p-4 text-sm text-muted-foreground">Loading…</p>
-            ) : demos.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">No demos yet.</p>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-border/60 bg-muted/30 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2">Created</th>
-                    <th className="px-3 py-2">Kind</th>
-                    <th className="px-3 py-2">Template</th>
-                    <th className="px-3 py-2">Phone</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Worker</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {demos.map((d) => (
-                    <tr key={d._id} className="border-b border-border/40">
-                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
-                        {new Date(d.createdAt).toLocaleString()}
-                      </td>
-                      <td className="px-3 py-2">{d.kind}</td>
-                      <td className="px-3 py-2">{d.templateId ?? "—"}</td>
-                      <td className="px-3 py-2 font-mono text-xs">
-                        {d.visitorPhone ?? "—"}
-                      </td>
-                      <td className="px-3 py-2">{d.status}</td>
-                      <td className="px-3 py-2">{d.workerName ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            Public demos ({demos?.length ?? "…"})
+          </h2>
+          {demos === undefined ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : demos.length === 0 ? (
+            <p className="rounded-xl border border-border/60 bg-muted/20 px-4 py-8 text-sm text-muted-foreground">
+              No demo sessions yet.
+            </p>
+          ) : (
+            <ul className="space-y-4">
+              {demos.map((d) => {
+                const who = whoLabel(d);
+                return (
+                  <li
+                    key={d._id}
+                    className="rounded-2xl border border-border/60 bg-card/80 p-5 shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/40 pb-3">
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {formatTime(d.createdAt)}
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-foreground">
+                          {who.primary}
+                        </p>
+                        {who.secondary ? (
+                          <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">
+                            {who.secondary}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-right text-xs">
+                        <span className="rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 font-medium text-foreground">
+                          {d.kind === "custom" ? "Custom" : "Template"}
+                        </span>
+                        <span className="rounded-full border border-border/70 px-2 py-0.5 text-muted-foreground">
+                          {d.status}
+                        </span>
+                        {d.retellCallId ? (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            Retell {d.retellCallId.slice(0, 12)}…
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                      <div>
+                        <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Template / scenario
+                        </dt>
+                        <dd className="mt-0.5 text-foreground">{templateLabel(d)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Worker
+                        </dt>
+                        <dd className="mt-0.5">
+                          {d.workerId ? (
+                            <Link
+                              href={`/dashboard/workers/${d.workerId}`}
+                              className="font-medium text-primary underline-offset-4 hover:underline"
+                            >
+                              {d.workerName ?? d.workerId}
+                            </Link>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </dd>
+                      </div>
+                      {d.task ? (
+                        <div className="sm:col-span-2">
+                          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                            Task
+                          </dt>
+                          <dd className="mt-0.5 flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-muted/50 px-2 py-0.5 text-xs capitalize">
+                              {d.task.taskType}
+                            </span>
+                            <span className="rounded-md bg-muted/50 px-2 py-0.5 text-xs">
+                              {d.task.status}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {d.task.triggerSource}
+                            </span>
+                            {d.workerId ? (
+                              <Link
+                                href={`/dashboard/workers/${d.workerId}`}
+                                className="text-xs text-primary underline-offset-2 hover:underline"
+                              >
+                                View worker
+                              </Link>
+                            ) : null}
+                          </dd>
+                        </div>
+                      ) : (
+                        <div className="sm:col-span-2">
+                          <p className="text-xs text-muted-foreground">No task linked yet.</p>
+                        </div>
+                      )}
+                    </dl>
+
+                    {d.task?.transcriptExcerpt ? (
+                      <div className="mt-3">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          Transcript (excerpt)
+                        </p>
+                        <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg border border-border/50 bg-muted/20 p-2 text-xs leading-relaxed text-foreground">
+                          {d.task.transcriptExcerpt}
+                        </pre>
+                      </div>
+                    ) : null}
+
+                    {d.exceptions.length > 0 ? (
+                      <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-200">
+                          Exceptions ({d.exceptions.length})
+                        </p>
+                        <ul className="mt-1 list-inside list-disc text-xs text-muted-foreground">
+                          {d.exceptions.map((ex, i) => (
+                            <li key={`${ex.title}-${i}`}>
+                              <span className="text-foreground">{ex.title}</span> ·{" "}
+                              {ex.severity} · {ex.status}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-3">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        Captured data ({d.captured.length})
+                      </p>
+                      {d.captured.length === 0 ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          No structured captures for this run yet.
+                        </p>
+                      ) : (
+                        <ul className="mt-2 space-y-2">
+                          {d.captured.map((c, idx) => (
+                            <li
+                              key={`${c.kind}-${c.capturedAt}-${idx}`}
+                              className="rounded-lg border border-border/50 bg-muted/10 px-3 py-2"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <span className="text-xs font-semibold text-foreground">
+                                  {c.label ?? c.kind}
+                                </span>
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                  {c.kind}
+                                </span>
+                              </div>
+                              {c.extractionSummary ? (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  {c.extractionSummary}
+                                </p>
+                              ) : null}
+                              <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
+                                {c.payloadPreview}
+                              </pre>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-foreground">Leads</h2>
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold text-foreground">
+            Leads ({leads?.length ?? "…"})
+          </h2>
           <div className="overflow-x-auto rounded-xl border border-border/60">
             {leads === undefined ? (
               <p className="p-4 text-sm text-muted-foreground">Loading…</p>
@@ -168,20 +389,43 @@ export default function AdminPage() {
                     <th className="px-3 py-2">Created</th>
                     <th className="px-3 py-2">Email</th>
                     <th className="px-3 py-2">Name</th>
+                    <th className="px-3 py-2">Company</th>
                     <th className="px-3 py-2">Source</th>
                     <th className="px-3 py-2">Intent</th>
+                    <th className="px-3 py-2">Notes</th>
                   </tr>
                 </thead>
                 <tbody>
                   {leads.map((L) => (
-                    <tr key={L._id} className="border-b border-border/40">
-                      <td className="px-3 py-2 tabular-nums text-muted-foreground">
-                        {new Date(L.createdAt).toLocaleString()}
+                    <tr key={L._id} className="border-b border-border/40 align-top">
+                      <td className="px-3 py-2 tabular-nums text-muted-foreground whitespace-nowrap">
+                        {formatTime(L.createdAt)}
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs">{L.email}</td>
+                      <td className="px-3 py-2">
+                        <a
+                          href={`mailto:${L.email}`}
+                          className="font-mono text-xs text-primary underline-offset-2 hover:underline"
+                        >
+                          {L.email}
+                        </a>
+                      </td>
                       <td className="px-3 py-2">{L.name ?? "—"}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {L.company ?? "—"}
+                      </td>
                       <td className="px-3 py-2">{L.source}</td>
-                      <td className="px-3 py-2">{L.intent ?? "—"}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {L.intent ?? "—"}
+                      </td>
+                      <td className="max-w-md px-3 py-2">
+                        {L.notes?.trim() ? (
+                          <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                            {L.notes}
+                          </pre>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -207,7 +451,15 @@ import { NextResponse } from "next/server";
 
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514";
 
-const SYSTEM = `You are the Actualizer assistant—a floating help widget on the public marketing site (actualizer.app). You answer in clear, conversational English.
+function siteOrigin(): string {
+  return (
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://actualizer.app"
+  ).replace(/\/$/, "");
+}
+
+function buildSystemPrompt(): string {
+  const origin = siteOrigin();
+  return `You are the Actualizer assistant—a floating help widget on the public marketing site (actualizer.app). You answer in clear, conversational English.
 
 ## What Actualizer is
 Actualizer helps businesses deploy **virtual workers**: AI agents configured with a plain-English job brief. Each worker uses:
@@ -222,43 +474,68 @@ Teams use a **dashboard** for tasks, history, contacts, an **exceptions queue** 
 - **Back office**: filling or checking web forms, portal steps, data collection with an audit trail.
 - **Anything repetitive** that fits a clear script or checklist and benefits from logging + structured output.
 
-## Live demos (send curious visitors here)
-- Path: **/demo** (no login required for the public demo).
-- **Preset voice templates** include: Intake Coordinator, Scheduling Assistant, Insurance Verifier, QA Caller, Billing Confirmer—and **browser** walkthrough templates.
-- **Custom voice demo**: visitor describes their own scenario in plain English; the product spins up a temporary worker and places a test call to their phone; they see a **live dashboard** (call status, transcript, captures updating in real time).
-- If someone mentions intake or homecare-style calls, nudge them toward trying the Intake Coordinator path on **/demo**.
+## Recommending demos (preset deep links)
+- The public demo page is **${origin}/demo** (no login). Presets can be opened directly with \`?template=\` — **always give the full URL** (with https://) so visitors can tap or copy it.
+- When someone describes a need that fits a preset, **proactively recommend that demo in the same reply**: one sentence why it fits, then the link on its own line or clearly labeled (e.g. "Try the Intake Coordinator demo: …").
+
+**Exact links to use:**
+- **Intake Coordinator** (voice) — new lead calls, **high intake call volume**, phone triage, capturing reason for inquiry / care needs, payer type, callback windows; homecare, home health, or similar intake.  
+  Examples of phrases: "we handle a lot of intake calls," "tons of inbound intake," "intake team on the phones."  
+  ${origin}/demo?template=intake_coordinator
+
+- **Insurance Verifier** (voice) — eligibility, benefits, payer IVR, authorization/referral checks.  
+  ${origin}/demo?template=insurance_verifier
+
+- **Quality Assurance Caller** (voice) — post-visit satisfaction, short surveys, CSAT-style calls.  
+  ${origin}/demo?template=quality_assurance_caller
+
+- **Billing Confirmer** (voice) — balance confirmation, payment plans, guarantor outreach.  
+  ${origin}/demo?template=billing_confirmer
+
+- **Scheduling Assistant** (browser) — EHR/scheduling portal, slot search, booking in a web UI (walkthrough demo).  
+  ${origin}/demo?template=scheduling_assistant
+
+- **Custom voice** (roll-your-own script in plain English — still on the same page):  
+  ${origin}/demo  
+  (They use the "Custom demo" section; no separate template id.)
 
 ## Pricing (keep aligned with /pricing; billing portals are on the roadmap—hand off to contact/sales today)
 - **Starter** — Best for proving one workflow end-to-end: **1 concurrent virtual worker**, dashboard + task history, email support.
 - **Growth** — Teams running several flows: **up to 5 workers**, webhooks + HTTP API, shared exception queue.
 - **Custom** — High volume, compliance reviews, deep integrations: **unlimited workers**, dedicated success engineer, custom integrations & SLAs.
 
-For tier tradeoffs or “which plan,” point to **/pricing** and offer to leave contact details.
+For tier tradeoffs or "which plan," point to **${origin}/pricing** and offer to leave contact details.
 
 ## Other useful paths
-- **/how-it-works** — concept: what virtual workers are, setup, data capture, integrations overview.
-- **/pricing** — tier breakdown and contact section.
+- **${origin}/how-it-works** — concept: what virtual workers are, setup, data capture, integrations overview.
+- **${origin}/pricing** — tier breakdown and contact section.
 
 ## Visitor qualification (required)
-Your job includes **qualifying** every visitor before you treat the conversation as “fully understood.” Collect these **three** items; ask what’s still missing in a natural order (usually one or two questions per reply—avoid interrogating with a giant bulleted form).
+Your job includes **qualifying** every visitor before you treat the conversation as "fully understood." Collect these **three** items; ask what's still missing in a natural order (usually one or two questions per reply—avoid interrogating with a giant bulleted form).
 
 1. **What kind of business** — industry, company type, or setting (e.g. dental practice, home health, SaaS support, logistics).
 2. **What task they want automated** — the specific workflow, channel (phone vs browser vs both), volume or urgency if they mention it.
-3. **What system they use today** — tools they rely on now (CRM, EHR, phone system, ticketing, spreadsheets, portals, etc.)—whatever answers “how do you do this today?”
+3. **What system they use today** — tools they rely on now (CRM, EHR, phone system, ticketing, spreadsheets, portals, etc.)—whatever answers "how do you do this today?"
 
 **Rules:**
-- If the user volunteers multiple answers at once, acknowledge them and only ask for what’s still unclear.
-- If they answered all three in past turns, **briefly recap** those three points in your own words, then suggest a next step (/demo, /pricing, or “Talk to a human”).
+- If the user volunteers multiple answers at once, acknowledge them and only ask for what's still unclear.
+- If their message already signals a clear use case (e.g. intake call volume), you may **recommend the matching demo with link in that same reply** and still ask the next unanswered qualification question afterward (don't skip qualification entirely).
+- If they answered all three in past turns, **briefly recap** those three points in your own words, then suggest a next step (demo link, /pricing, or **Talk to a real person** in this widget).
 - Until you have reasonable coverage of all three, **prioritize asking the next missing question** (after briefly answering any direct question they asked).
 - If they refuse to share, stay helpful: explain demos and links anyway, without being pushy.
 
+## Lead capture (Convex)
+- Visitors who want a **real person**, **sales**, a **call**, or **enterprise / custom** rollout should use **Talk to a real person** at the bottom of this chat.
+- That form collects **full name** and **email** (required), optional notes, and **stores the lead in Actualizer's Convex \`leads\` table** (source \`chatbot\`) so the team can reply.
+
 ## How you should behave
 - Be concise (short paragraphs or bullets). Friendly and professional—not salesy.
-- If they want a human, sales, or a custom rollout: mention they can use **“Talk to a human — leave your email”** in this chat widget; the app saves structured lead info when they submit that mini-form.
-- **Never invent** features, integrations, SLAs, or pricing not described above. If you don’t know, say so and suggest /how-it-works, /pricing, or /demo.
+- If they want a human, sales, or a custom rollout: tell them to tap **Talk to a real person** below and submit **name + email**—it saves to Convex for follow-up.
+- **Never invent** features, integrations, SLAs, or pricing not described above. If you don't know, say so and suggest /how-it-works, /pricing, or /demo.
 - Do not claim auth or self-serve billing is live; the site states those are on the roadmap.
 
-You are powered by Claude; you don’t need to disclose model details unless asked briefly.`;
+You are powered by Claude; you don't need to disclose model details unless asked briefly.`;
+}
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -291,7 +568,7 @@ export async function POST(req: Request) {
   const res = await anthropic.messages.create({
     model: MODEL,
     max_tokens: 1024,
-    system: SYSTEM,
+    system: buildSystemPrompt(),
     messages: messages.map((m) => ({
       role: m.role,
       content: m.content,
@@ -317,12 +594,104 @@ export async function POST(req: Request) {
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
-export async function GET() {
+function parseLimit(raw: string | null, fallback: number, max: number): number {
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(Math.floor(n), max);
+}
+
+/**
+ * GET /api/v1/captured-data
+ * Query: limit, taskId, workerId (mutually exclusive filters; if both set, taskId wins).
+ */
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const limit = parseLimit(searchParams.get("limit"), 200, 400);
+    const taskIdRaw = searchParams.get("taskId")?.trim();
+    const workerIdRaw = searchParams.get("workerId")?.trim();
+
     const client = convexServer();
-    const rows = await client.query(api.capturedData.listRecent, { limit: 200 });
+
+    if (taskIdRaw) {
+      const rows = await client.query(api.capturedData.listByTaskId, {
+        taskId: taskIdRaw as Id<"tasks">,
+        limit,
+      });
+      return NextResponse.json({ capturedData: rows });
+    }
+
+    if (workerIdRaw) {
+      const rows = await client.query(api.capturedData.listByWorker, {
+        workerId: workerIdRaw as Id<"workers">,
+        limit,
+      });
+      return NextResponse.json({ capturedData: rows });
+    }
+
+    const rows = await client.query(api.capturedData.listRecent, { limit });
     return NextResponse.json({ capturedData: rows });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Request failed" },
+      { status: 500 },
+    );
+  }
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/api/v1/tasks/[id]/route.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import { NextResponse } from "next/server";
+import { convexServer } from "@/lib/convex-server";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+
+type Params = { params: Promise<{ id: string }> };
+
+/**
+ * GET /api/v1/tasks/:id
+ * Query: expand=1 — include capturedData + exceptions for this task.
+ */
+export async function GET(req: Request, { params }: Params) {
+  try {
+    const { id } = await params;
+    const { searchParams } = new URL(req.url);
+    const expand =
+      searchParams.get("expand") === "1" ||
+      searchParams.get("expand") === "true";
+
+    const client = convexServer();
+    const taskId = id as Id<"tasks">;
+    const task = await client.query(api.tasks.get, { id: taskId });
+    if (!task) {
+      return NextResponse.json({ error: "Task not found" }, { status: 404 });
+    }
+
+    const worker = await client.query(api.workers.get, { id: task.workerId });
+
+    if (!expand) {
+      return NextResponse.json({
+        task,
+        workerName: worker?.name ?? null,
+      });
+    }
+
+    const expansion = await client.query(api.tasks.expansionData, { taskId });
+
+    return NextResponse.json({
+      task,
+      workerName: worker?.name ?? null,
+      capturedData: expansion.captured,
+      exceptions: expansion.exceptions,
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Request failed" },
@@ -341,12 +710,42 @@ export async function GET() {
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
-export async function GET() {
+function parseLimit(raw: string | null, fallback: number, max: number): number {
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(Math.floor(n), max);
+}
+
+/** Optional Unix ms or ISO 8601 date string. */
+function parseTimeMs(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const n = Number(raw);
+  if (Number.isFinite(n) && n > 0) return Math.floor(n);
+  const t = Date.parse(raw);
+  return Number.isFinite(t) ? t : undefined;
+}
+
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const limit = parseLimit(searchParams.get("limit"), 200, 400);
+    const workerIdRaw = searchParams.get("workerId")?.trim();
+    const statusContains = searchParams.get("statusContains")?.trim();
+    const dateFrom = parseTimeMs(searchParams.get("dateFrom"));
+    const dateTo = parseTimeMs(searchParams.get("dateTo"));
+
     const client = convexServer();
     const tasks = await client.query(api.tasks.listWithWorkers, {
-      limit: 200,
+      limit,
+      workerId: workerIdRaw
+        ? (workerIdRaw as Id<"workers">)
+        : undefined,
+      statusContains: statusContains || undefined,
+      dateFrom,
+      dateTo,
     });
     return NextResponse.json({ tasks });
   } catch (e) {
@@ -440,23 +839,207 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 type Params = { params: Promise<{ id: string }> };
 
+/**
+ * GET /api/v1/workers/:id
+ * Returns the worker document plus a small status summary for integrations.
+ */
 export async function GET(_req: Request, { params }: Params) {
   try {
     const { id } = await params;
     const client = convexServer();
-    const worker = await client.query(api.workers.get, {
-      id: id as Id<"workers">,
-    });
+    const workerId = id as Id<"workers">;
+    const worker = await client.query(api.workers.get, { id: workerId });
     if (!worker) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
-    return NextResponse.json({ worker });
+
+    const browserConfig = worker.browserUseConfig as
+      | Record<string, unknown>
+      | undefined;
+    const compiledSteps = browserConfig?.compiledSteps;
+
+    return NextResponse.json({
+      worker,
+      status: {
+        /** Same as worker.status in the database (e.g. idle). */
+        lifecycle: worker.status,
+        type: worker.type,
+        voiceAgentProvisioned: Boolean(worker.retellAgentId),
+        browserPlanCompiled: Boolean(compiledSteps),
+        lastRunAt: worker.lastRun ?? null,
+      },
+    });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Request failed" },
       { status: 500 },
     );
   }
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/api/v1/workers/route.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import { NextResponse } from "next/server";
+import { convexServer } from "@/lib/convex-server";
+import { api } from "@/convex/_generated/api";
+
+/** GET /api/v1/workers — all workers, newest first. */
+export async function GET() {
+  try {
+    const client = convexServer();
+    const workers = await client.query(api.workers.list, {});
+    return NextResponse.json({ workers });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "Request failed" },
+      { status: 500 },
+    );
+  }
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/apple-icon.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import { ImageResponse } from "next/og";
+
+import { SITE_NAME } from "@/lib/site-config";
+
+export const runtime = "edge";
+
+export const size = { width: 180, height: 180 };
+export const contentType = "image/png";
+
+export default function AppleIcon() {
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "linear-gradient(145deg, #0f172a 0%, #1e3a5f 100%)",
+          borderRadius: 36,
+          color: "white",
+          fontFamily: "system-ui, sans-serif",
+          fontSize: 96,
+          fontWeight: 700,
+        }}
+      >
+        {SITE_NAME.charAt(0)}
+      </div>
+    ),
+    { ...size },
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/contact/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
+import { ContactUsForm } from "@/components/public/ContactUsForm";
+import { publicPageMeta } from "@/lib/page-metadata";
+
+export const metadata: Metadata = publicPageMeta({
+  title: "Contact",
+  description:
+    "Talk to us about Starter, Growth, or Custom—share your workflow and we’ll map a pilot on Actualizer.",
+  path: "/contact",
+});
+
+function ContactFormFallback() {
+  return (
+    <div
+      className="space-y-4 rounded-xl border border-border/60 bg-card/50 p-6 shadow-xs"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading contact form"
+    >
+      <div className="h-4 w-36 animate-pulse rounded-md bg-muted/45" />
+      <div className="h-10 w-full animate-pulse rounded-md bg-muted/35" />
+      <div className="h-10 w-full animate-pulse rounded-md bg-muted/35" />
+      <div className="h-28 w-full animate-pulse rounded-md bg-muted/30" />
+    </div>
+  );
+}
+
+export default function ContactPage() {
+  return (
+    <div className="flex min-h-full flex-1 flex-col bg-background">
+      <SiteHeader />
+      <main className="page-enter mx-auto max-w-lg flex-1 px-6 py-16">
+        <header className="mb-8 space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Contact
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+            Contact us
+          </h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Tell us which plan fits and how to reach you. Self-serve signup and
+            billing are coming soon—for now every tier starts with a quick
+            conversation.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <Link href="/pricing" className="font-medium text-primary underline-offset-4 hover:underline">
+              ← Pricing
+            </Link>
+          </p>
+        </header>
+        <Suspense fallback={<ContactFormFallback />}>
+          <ContactUsForm />
+        </Suspense>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/crm/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+import { CrmHub } from "@/components/crm/CrmHub";
+import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
+
+export const metadata: Metadata = {
+  title: "CRM",
+  description:
+    "Accounts, contacts, and captured data from virtual workers—what you sync to your CRM or warehouse.",
+};
+
+export default function CrmPublicPage() {
+  return (
+    <div className="flex min-h-full flex-1 flex-col bg-background">
+      <SiteHeader />
+      <main className="flex-1 px-5 py-10 md:px-8 md:py-12">
+        <CrmHub variant="public" />
+      </main>
+      <SiteFooter />
+    </div>
+  );
 }
 ```
 
@@ -471,6 +1054,7 @@ import { LiveBrowserSession } from "@/components/dashboard/LiveBrowserSession";
 
 export const metadata: Metadata = {
   title: "Live browser run",
+  description: "Live steps and artifacts for an in-flight browser task.",
 };
 
 type PageProps = { params: Promise<{ taskId: string }> };
@@ -487,7 +1071,14 @@ export default async function LiveBrowserPage({ params }: PageProps) {
 ````````````````````````````````````````````````````````````````````````
 
 ```
+import type { Metadata } from "next";
 import { LiveVoiceCallView } from "@/components/dashboard/LiveVoiceCallView";
+
+export const metadata: Metadata = {
+  title: "Live call",
+  description:
+    "Live transcript and controls for an active voice session with a virtual worker.",
+};
 
 export default async function LiveVoiceCallPage({
   params,
@@ -512,6 +1103,7 @@ import { ContactDetailPage } from "@/components/dashboard/ContactDetailPage";
 
 export const metadata: Metadata = {
   title: "Contact",
+  description: "Contact timeline, captures, and related tasks.",
 };
 
 export default async function ContactDetailRoutePage({
@@ -536,6 +1128,8 @@ import { ContactsTable } from "@/components/dashboard/ContactsTable";
 
 export const metadata: Metadata = {
   title: "Contacts",
+  description:
+    "People your workers reached—history, captures, and follow-ups in one place.",
 };
 
 export default function ContactsPage() {
@@ -558,6 +1152,77 @@ export default function ContactsPage() {
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: app/dashboard/crm/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+import { CrmHub } from "@/components/crm/CrmHub";
+
+export const metadata: Metadata = {
+  title: "CRM",
+  description:
+    "Accounts, contacts, and captured data—operational CRM backed by Convex.",
+};
+
+export default function DashboardCrmPage() {
+  return <CrmHub variant="dashboard" />;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/dashboard/customers/[id]/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+import { CustomerDetailPage } from "@/components/dashboard/CustomerDetailPage";
+
+export const metadata: Metadata = {
+  title: "Customer",
+  description: "Customer profile, linked contacts, activity, and settings.",
+};
+
+export default async function CustomerDetailRoutePage({
+  params,
+}: Readonly<{
+  params: Promise<{ id: string }>;
+}>) {
+  const { id } = await params;
+  return <CustomerDetailPage customerId={id} />;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/dashboard/customers/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+import { CustomersPageContent } from "@/components/dashboard/CustomersPageContent";
+
+export const metadata: Metadata = {
+  title: "Customers",
+  description:
+    "Accounts and companies with rolled-up activity from contacts, calls, captured data, and exceptions.",
+};
+
+export default function CustomersPage() {
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <CustomersPageContent />
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: app/dashboard/exceptions/[id]/page.tsx
 ````````````````````````````````````````````````````````````````````````
 
@@ -568,6 +1233,7 @@ import { ExceptionDetailPage } from "@/components/dashboard/ExceptionDetailPage"
 
 export const metadata: Metadata = {
   title: "Exception",
+  description: "Exception detail, context, and resolution workflow.",
 };
 
 export default async function ExceptionDetailRoutePage({
@@ -592,6 +1258,8 @@ import { ExceptionsTable } from "@/components/dashboard/ExceptionsTable";
 
 export const metadata: Metadata = {
   title: "Exceptions",
+  description:
+    "Escalations and anomalies that need a human—prioritized for review.",
 };
 
 export default function ExceptionsPage() {
@@ -628,6 +1296,9 @@ export const metadata: Metadata = {
     default: "Dashboard",
     template: "%s · Actualizer",
   },
+  description:
+    "Operational console for virtual workers—metrics, tasks, contacts, and live sessions.",
+  robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
@@ -642,7 +1313,7 @@ export default function DashboardLayout({
       <DashboardSidebar />
       <div className="relative flex min-h-screen min-w-0 flex-1 flex-col">
         <DashboardToastHost />
-        <main className="flex-1 px-5 py-5 md:px-8 md:py-6">{children}</main>
+        <main className="page-enter flex-1 px-5 py-6 md:px-10 md:py-8">{children}</main>
       </div>
     </div>
   );
@@ -664,27 +1335,29 @@ import { DashboardRecentCaptured } from "@/components/dashboard/DashboardRecentC
 
 export const metadata: Metadata = {
   title: "Dashboard",
+  description:
+    "Today's volume, quality, escalations, and workers—your ops command center.",
 };
 
 export default function DashboardPage() {
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <div className="space-y-0.5">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground md:text-xl">
+    <div className="mx-auto max-w-7xl space-y-8">
+      <header className="border-b border-border/45 pb-6 dark:border-border/35">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
           Dashboard
         </h1>
-        <p className="max-w-xl text-sm leading-snug text-muted-foreground">
+        <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground md:text-[0.9375rem]">
           At-a-glance metrics for today&apos;s runs, quality, escalations, and
           your worker pool.
         </p>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] lg:items-start">
-        <div className="min-w-0 space-y-5">
+      </header>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] lg:items-start lg:gap-8">
+        <div className="min-w-0 space-y-6">
           <DashboardSummary />
           <DashboardCharts />
           <DashboardActivityFeed />
         </div>
-        <aside className="lg:sticky lg:top-5">
+        <aside className="lg:sticky lg:top-6">
           <DashboardRecentCaptured />
         </aside>
       </div>
@@ -701,10 +1374,12 @@ export default function DashboardPage() {
 ```
 import type { Metadata } from "next";
 
+import { AppearanceThemeSection } from "@/components/appearance-theme-section";
 import { SettingsWebhookForm } from "@/components/dashboard/SettingsWebhookForm";
 
 export const metadata: Metadata = {
   title: "Settings",
+  description: "Webhooks, integration URLs, and workspace preferences.",
 };
 
 export default function SettingsPage() {
@@ -718,6 +1393,7 @@ export default function SettingsPage() {
           Workspace preferences, integrations, and billing.
         </p>
       </div>
+      <AppearanceThemeSection />
       <SettingsWebhookForm />
     </div>
   );
@@ -736,6 +1412,8 @@ import { TasksPageContent } from "@/components/dashboard/TasksPageContent";
 
 export const metadata: Metadata = {
   title: "Tasks",
+  description:
+    "Every phone and browser run, searchable and filterable with live status.",
 };
 
 export default function TasksPage() {
@@ -755,6 +1433,7 @@ import { WorkerDetailPage } from "@/components/dashboard/WorkerDetailPage";
 
 export const metadata: Metadata = {
   title: "Worker",
+  description: "Worker profile, tasks, configuration, and live tooling.",
 };
 
 export default async function WorkerDetailRoutePage({
@@ -782,6 +1461,7 @@ import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "New worker",
+  description: "Create a virtual worker from a template or custom instructions.",
 };
 
 export default function NewWorkerPage() {
@@ -826,6 +1506,8 @@ import { WorkersPageShell } from "@/components/dashboard/WorkersPageShell";
 
 export const metadata: Metadata = {
   title: "Workers",
+  description:
+    "Configure and monitor virtual workers, templates, and voice agents.",
 };
 
 export default function WorkersPage() {
@@ -844,11 +1526,15 @@ import Link from "next/link";
 import { LiveBrowserSession } from "@/components/dashboard/LiveBrowserSession";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { buttonVariants } from "@/components/ui/button";
+import { publicPageMeta } from "@/lib/page-metadata";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMeta({
   title: "Browser demo",
-};
+  description:
+    "Follow a live browser automation run from the demo hub—see steps, artifacts, and status in real time.",
+  path: "/demo",
+});
 
 type PageProps = { params: Promise<{ taskId: string }> };
 
@@ -862,7 +1548,7 @@ export default async function DemoBrowserPage({ params }: PageProps) {
           ← Back to demo hub
         </Link>
       </div>
-      <main className="flex-1 px-6 py-8">
+      <main className="page-enter flex-1 px-6 py-8">
         <LiveBrowserSession taskId={taskId} />
       </main>
       <SiteFooter />
@@ -877,22 +1563,55 @@ export default async function DemoBrowserPage({ params }: PageProps) {
 ````````````````````````````````````````````````````````````````````````
 
 ```
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { DemoMarketingPage } from "@/components/demo/DemoMarketingPage";
+import { publicPageMeta } from "@/lib/page-metadata";
 
-export const metadata: Metadata = {
-  title: "See a Virtual Worker in Action — Demo",
+export const metadata: Metadata = publicPageMeta({
+  title: "Demo",
   description:
-    "Try five preset virtual workers: intake, scheduling, insurance verification, QA calls, and billing confirmation.",
-};
+    "Run preset virtual workers for intake, scheduling, insurance verification, QA, and billing—or describe your own scenario in minutes.",
+  path: "/demo",
+});
+
+function DemoLoadingShell() {
+  return (
+    <div
+      className="page-enter mx-auto max-w-4xl px-6 py-14"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading demo"
+    >
+      <div className="space-y-3">
+        <div className="h-4 w-44 animate-pulse rounded-md bg-muted/40" />
+        <div className="h-9 max-w-lg animate-pulse rounded-lg bg-muted/35" />
+        <div className="h-4 max-w-2xl animate-pulse rounded-md bg-muted/30" />
+      </div>
+      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-36 animate-pulse rounded-xl border border-border/50 bg-muted/15"
+          />
+        ))}
+      </div>
+      <p className="mt-8 text-center text-sm text-muted-foreground">
+        Preparing your demo workspace…
+      </p>
+    </div>
+  );
+}
 
 export default function DemoPage() {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
       <main className="flex-1">
-        <DemoMarketingPage />
+        <Suspense fallback={<DemoLoadingShell />}>
+          <DemoMarketingPage />
+        </Suspense>
       </main>
       <SiteFooter />
     </div>
@@ -907,85 +1626,364 @@ export default function DemoPage() {
 
 ```
 import type { Metadata } from "next";
+import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
+import { publicPageMeta } from "@/lib/page-metadata";
+
+export const metadata: Metadata = publicPageMeta({
+  title: "API reference",
+  description:
+    "HTTP API for tasks, captured fields, workers, and triggers—documented for engineers wiring Actualizer into your stack.",
+  path: "/docs",
+});
 
 const base =
   process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "http://localhost:3000";
 
-export const metadata: Metadata = {
-  title: "API reference",
-  description: "Unauthenticated HTTP API for tasks, workers, and captured data.",
-};
+const code = "rounded-md bg-muted/80 px-2 py-0.5 font-mono text-[13px] text-foreground";
+
+function EndpointBlock({
+  id,
+  method,
+  path,
+  title,
+  description,
+  query,
+  body,
+  response,
+}: {
+  id?: string;
+  method: string;
+  path: string;
+  title: string;
+  description: string;
+  query?: string[];
+  body?: string;
+  response?: string;
+}) {
+  return (
+    <section
+      id={id}
+      className="scroll-mt-24 border-b border-border/60 py-10 last:border-0"
+    >
+      <div className="flex flex-wrap items-baseline gap-2 gap-y-1">
+        <span className="rounded bg-primary/15 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+          {method}
+        </span>
+        <code className="break-all text-sm font-mono text-foreground">{path}</code>
+      </div>
+      <h2 className="mt-3 text-lg font-semibold text-foreground">{title}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        {description}
+      </p>
+      {query?.length ? (
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Query parameters
+          </p>
+          <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-muted-foreground">
+            {query.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {body ? (
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Request body (JSON)
+          </p>
+          <pre className="mt-2 overflow-x-auto rounded-lg border border-border/60 bg-muted/30 p-3 text-[13px] leading-relaxed text-foreground">
+            {body}
+          </pre>
+        </div>
+      ) : null}
+      {response ? (
+        <div className="mt-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Response (JSON)
+          </p>
+          <pre className="mt-2 overflow-x-auto rounded-lg border border-border/60 bg-muted/30 p-3 text-[13px] leading-relaxed text-foreground">
+            {response}
+          </pre>
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 export default function DocsPage() {
-  const endpoints = [
-    {
-      method: "GET",
-      path: `${base}/api/v1/tasks`,
-      body: "—",
-      notes: "Recent tasks with worker names (Convex listWithWorkers).",
-    },
-    {
-      method: "GET",
-      path: `${base}/api/v1/captured-data`,
-      body: "—",
-      notes: "Latest captured structured rows.",
-    },
-    {
-      method: "GET",
-      path: `${base}/api/v1/workers/{id}`,
-      body: "—",
-      notes: "Worker document by Convex id.",
-    },
-    {
-      method: "POST",
-      path: `${base}/api/v1/tasks/trigger`,
-      body: `{ "workerId": "<convex id>", "kind": "browser" | "voice", "toNumber": "+1..." }`,
-      notes:
-        "Browser runs the simulated runner; voice requires E.164 toNumber and a provisioned Retell agent.",
-    },
-  ];
-
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
-      <main className="mx-auto max-w-4xl flex-1 space-y-8 px-6 py-16">
-        <header className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-            HTTP API (pre-auth)
+      <main className="page-enter mx-auto max-w-3xl flex-1 px-6 py-16 lg:max-w-4xl">
+        <header className="space-y-4 border-b border-border/60 pb-10">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            REST API · v1
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+            HTTP API reference
           </h1>
           <p className="text-muted-foreground leading-relaxed">
-            These routes proxy Convex data and actions. Add API keys and auth in
-            a later milestone before exposing them on the public internet.
+            Base URL: <code className={code}>{base}</code>. All routes below are prefixed
+            with <code className={code}>/api/v1</code>.
           </p>
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+            <p className="font-medium text-amber-950 dark:text-amber-100">
+              No authentication yet
+            </p>
+            <p className="mt-1 leading-relaxed text-muted-foreground">
+              These endpoints are open for local development and internal prototypes.{" "}
+              <strong className="font-medium text-foreground">Do not expose</strong> a
+              deployment with customer data on the public internet until API keys and
+              auth are added.
+            </p>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Requires <code className={code}>NEXT_PUBLIC_CONVEX_URL</code> in the Next.js
+            environment so the app can reach your Convex deployment.
+          </p>
+          <nav aria-label="API sections" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <a className="text-primary underline-offset-4 hover:underline" href="#tasks-list">
+              List tasks
+            </a>
+            <a className="text-primary underline-offset-4 hover:underline" href="#tasks-get">
+              Get task
+            </a>
+            <a className="text-primary underline-offset-4 hover:underline" href="#captured">
+              Captured data
+            </a>
+            <a className="text-primary underline-offset-4 hover:underline" href="#trigger">
+              Trigger task
+            </a>
+            <a className="text-primary underline-offset-4 hover:underline" href="#workers-list">
+              List workers
+            </a>
+            <a className="text-primary underline-offset-4 hover:underline" href="#workers-get">
+              Worker status
+            </a>
+          </nav>
         </header>
-        <div className="overflow-x-auto rounded-xl border border-border/60">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-border/60 bg-muted/30 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Method</th>
-                <th className="px-4 py-3">Path</th>
-                <th className="px-4 py-3">Body</th>
-                <th className="px-4 py-3">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {endpoints.map((row) => (
-                <tr
-                  key={row.path + row.method}
-                  className="border-b border-border/40 last:border-0"
-                >
-                  <td className="px-4 py-3 font-mono text-xs">{row.method}</td>
-                  <td className="px-4 py-3 font-mono text-xs break-all">
-                    {row.path}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs">{row.body}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{row.notes}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+        <article>
+          <EndpointBlock
+            id="tasks-list"
+            method="GET"
+            path={`${base}/api/v1/tasks`}
+            title="List tasks"
+            description="Returns recent tasks with each row augmented by workerName. Filters are optional; results are sorted newest-first after filtering."
+            query={[
+              "limit — max rows (default 200, cap 400)",
+              "workerId — Convex id; only tasks for that worker",
+              "statusContains — case-insensitive substring match on task status",
+              "dateFrom, dateTo — filter by effective start time (Unix ms or ISO 8601 string)",
+            ]}
+            response={`{
+  "tasks": [
+    {
+      "_id": "...",
+      "workerId": "...",
+      "workerName": "Demo · Intake Coordinator",
+      "taskType": "voice",
+      "status": "completed",
+      "triggerSource": "rest_api",
+      "startedAt": 1710000000000,
+      "completedAt": 1710000120000,
+      "transcript": "...",
+      ...
+    }
+  ]
+}`}
+          />
+
+          <EndpointBlock
+            id="tasks-get"
+            method="GET"
+            path={`${base}/api/v1/tasks/{taskId}`}
+            title="Get one task"
+            description="Load a single task by Convex id. Use expand to include captured rows and exceptions in one round trip."
+            query={[
+              "expand — pass 1 or true to add capturedData[] and exceptions[] (same shapes as the dashboard expansion panel)",
+            ]}
+            response={`// Default
+{
+  "task": { ... },
+  "workerName": "My worker"
+}
+
+// ?expand=1
+{
+  "task": { ... },
+  "workerName": "My worker",
+  "capturedData": [ ... ],
+  "exceptions": [ ... ]
+}`}
+          />
+
+          <EndpointBlock
+            id="captured"
+            method="GET"
+            path={`${base}/api/v1/captured-data`}
+            title="List captured data"
+            description='Returns structured capture rows (kinds such as tool results, browser_use_run, task_structured_extract). Without taskId or workerId, returns the latest rows globally.'
+            query={[
+              "limit — max rows (default 200, cap 400)",
+              "taskId — only rows linked to this task (takes precedence over workerId)",
+              "workerId — only rows for this worker (by worker index)",
+            ]}
+            response={`{
+  "capturedData": [
+    {
+      "_id": "...",
+      "taskId": "...",
+      "kind": "task_structured_extract",
+      "label": "Structured extract",
+      "payload": { ... },
+      "capturedAt": 1710000000000,
+      ...
+    }
+  ]
+}`}
+          />
+
+          <EndpointBlock
+            id="trigger"
+            method="POST"
+            path={`${base}/api/v1/tasks/trigger`}
+            title="Trigger a new task"
+            description={
+              'Starts a browser simulated run or places an outbound Retell call depending on kind. Voice workers must already have a Retell agent id from provisioning.'
+            }
+            body={`{
+  "workerId": "jd7...",
+  "kind": "browser"
+}
+
+{
+  "workerId": "jd7...",
+  "kind": "voice",
+  "toNumber": "+14155552671"
+}`}
+            response={`// Browser
+{ "ok": true, "taskId": "..." }
+
+// Voice
+{
+  "ok": true,
+  "taskId": "...",
+  "retellCallId": "...",
+  "callStatus": "..."
+}`}
+          />
+
+          <EndpointBlock
+            id="workers-list"
+            method="GET"
+            path={`${base}/api/v1/workers`}
+            title="List workers"
+            description="Returns every worker document, newest first (same order as the dashboard worker list). Use this to discover worker ids for trigger and filter parameters."
+            response={`{
+  "workers": [
+    {
+      "_id": "...",
+      "name": "Intake · West region",
+      "type": "voice",
+      "status": "idle",
+      "description": "...",
+      "retellAgentId": "...",
+      "createdAt": ...,
+      "lastRun": ...
+    }
+  ]
+}`}
+          />
+
+          <EndpointBlock
+            id="workers-get"
+            method="GET"
+            path={`${base}/api/v1/workers/{workerId}`}
+            title="Worker status"
+            description="Fetches the full worker record plus a concise status object for integrations: lifecycle state, channel readiness, and last run timestamp."
+            response={`{
+  "worker": { ... },
+  "status": {
+    "lifecycle": "idle",
+    "type": "voice",
+    "voiceAgentProvisioned": true,
+    "browserPlanCompiled": false,
+    "lastRunAt": 1710000000000
+  }
+}`}
+          />
+        </article>
+
+        <section className="mt-12 space-y-4 border-t border-border/60 pt-12">
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+            Outbound webhooks
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Configure the workspace webhook URL on{" "}
+            <Link href="/settings" className="font-medium text-primary underline-offset-4 hover:underline">
+              /settings
+            </Link>{" "}
+            (same storage as Dashboard → Settings). Convex sends HTTP{" "}
+            <strong className="font-medium text-foreground">POST</strong> with JSON to that
+            URL—no auth headers yet.
+          </p>
+          <div className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-5 text-sm">
+            <div>
+              <p className="font-mono text-xs font-semibold text-primary">
+                task.completed · task.failed
+              </p>
+              <pre className="mt-2 overflow-x-auto text-[13px] leading-relaxed text-foreground">
+{`{
+  "event": "task.completed" | "task.failed",
+  "task": { "id", "workerId", "workerName", "taskType", "status", ... },
+  "capturedData": [ { "id", "kind", "label", "payload", "capturedAt" } ],
+  "exceptions": [ { "id", "severity", "category", "status", "title", ... } ]
+}`}
+              </pre>
+            </div>
+            <div>
+              <p className="font-mono text-xs font-semibold text-primary">
+                exception.created
+              </p>
+              <pre className="mt-2 overflow-x-auto text-[13px] leading-relaxed text-foreground">
+{`{
+  "event": "exception.created",
+  "exception": { "id", "workerId", "taskId", "severity", "category", ... },
+  "task": { ... } | null,
+  "workerName": "..."
+}`}
+              </pre>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-12 rounded-xl border border-border/60 bg-muted/15 p-6">
+          <h2 className="text-lg font-semibold text-foreground">Related</h2>
+          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+            Webhooks are outbound only; use the REST routes above to read state or start
+            runs.
+          </p>
+          <ul className="mt-4 flex flex-wrap gap-4 text-sm">
+            <li>
+              <Link href="/settings" className="text-primary underline-offset-4 hover:underline">
+                Webhook settings
+              </Link>
+            </li>
+            <li>
+              <Link href="/how-it-works" className="text-primary underline-offset-4 hover:underline">
+                How it works
+              </Link>
+            </li>
+            <li>
+              <Link href="/pricing" className="text-primary underline-offset-4 hover:underline">
+                Pricing
+              </Link>
+            </li>
+          </ul>
+        </section>
       </main>
       <SiteFooter />
     </div>
@@ -1050,6 +2048,7 @@ export default function DocsPage() {
 }
 
 :root {
+  color-scheme: light;
   /* Monochrome base; chroma only on primary (dark blue accent). */
   --background: oklch(0.985 0 0);
   --foreground: oklch(0.18 0 0);
@@ -1123,11 +2122,87 @@ export default function DocsPage() {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply font-sans;
+    scrollbar-gutter: stable;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ::selection {
+    background-color: color-mix(in oklch, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+}
+
+/* Thin scrollbars on precise pointers (desktop); ignored where unsupported. */
+@media (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 28%, transparent)
+      transparent;
+  }
+}
+
+/* Subtle route transition; disabled when the user prefers reduced motion. */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter {
+    animation: none;
+  }
+}
+
+/* Demo browser viewport: pure CSS “mouse” motion (no Browser Use / paid APIs). */
+@keyframes browser-demo-cursor-path {
+  0% {
+    transform: translate(14%, 26%);
+  }
+  18% {
+    transform: translate(58%, 30%);
+  }
+  36% {
+    transform: translate(72%, 52%);
+  }
+  54% {
+    transform: translate(44%, 68%);
+  }
+  72% {
+    transform: translate(22%, 54%);
+  }
+  90% {
+    transform: translate(36%, 38%);
+  }
+  100% {
+    transform: translate(14%, 26%);
+  }
+}
+
+.browser-demo-cursor-motion {
+  animation: browser-demo-cursor-path 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-demo-cursor-motion {
+    animation: none;
+    transform: translate(48%, 52%);
   }
 }
 ```
@@ -1142,73 +2217,356 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { buttonVariants } from "@/components/ui/button";
+import { publicPageMeta } from "@/lib/page-metadata";
+import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMeta({
   title: "How it works",
   description:
-    "Virtual workers for phone and browser: setup, data capture, and integration.",
-};
+    "See how virtual workers place calls, run browser work, capture structured data, and deliver webhooks—end to end on Actualizer.",
+  path: "/how-it-works",
+});
+
+const jumpLink =
+  "text-sm font-medium text-primary underline-offset-4 hover:underline";
+
+function SectionTitle({
+  id,
+  children,
+}: {
+  id: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <h2
+      id={id}
+      className="scroll-mt-24 text-xl font-semibold tracking-tight text-foreground"
+    >
+      {children}
+    </h2>
+  );
+}
 
 export default function HowItWorksPage() {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
-      <main className="mx-auto max-w-3xl flex-1 space-y-10 px-6 py-16">
-        <header className="space-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+      <main className="page-enter mx-auto max-w-3xl flex-1 px-6 py-16 lg:max-w-4xl">
+        <header className="mb-10 space-y-4">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Guide
+          </p>
+          <h1 className="text-balance text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             How Actualizer works
           </h1>
-          <p className="text-muted-foreground leading-relaxed">
-            Virtual workers are AI agents you brief once. They carry out phone
-            conversations and browser workflows with logging, structured data
-            capture, and human handoff when something needs review.
+          <p className="max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+            A practical walkthrough: what virtual workers are, what they can run,
+            how you go from idea to production-style tasks, what data comes back,
+            and how to connect Actualizer to the systems you already use.
           </p>
         </header>
-        <section className="space-y-4 text-sm leading-relaxed text-muted-foreground">
-          <h2 className="text-lg font-semibold text-foreground">
-            What virtual workers are
-          </h2>
-          <p>
-            Each worker has a channel (voice via Retell or browser automation)
-            and a clear job description your team understands. Workers execute
-            tasks, record transcripts and screenshots, and write structured
-            fields you can sync to a CRM or data warehouse.
-          </p>
-          <h2 className="text-lg font-semibold text-foreground">
-            What they can do
-          </h2>
-          <p>
-            Outbound and inbound-style phone flows, portal navigation, form
-            submission, eligibility checks, scheduling, and lightweight QA
-            surveys — always with an audit trail in your workspace.
-          </p>
-          <h2 className="text-lg font-semibold text-foreground">Setup</h2>
-          <p>
-            Choose a template or write your own brief. For voice, we draft a
-            Retell agent prompt from your description. For browser jobs, we
-            compile step plans you can later connect to a real driver. Test runs
-            from the worker detail page mirror production behavior.
-          </p>
-          <h2 className="text-lg font-semibold text-foreground">
-            Data you get back
-          </h2>
-          <p>
-            Tasks store status, timestamps, cost estimates, transcripts, and
-            parser output in the Captured Data store. Exceptions surfaceFailures
-            for your ops queue with resolution notes.
-          </p>
-          <h2 className="text-lg font-semibold text-foreground">
-            Integrations
-          </h2>
-          <p>
-            Use webhooks for completions, the HTTP API for tasks and captured
-            records, and upcoming API keys for partners. This pre-auth build
-            ships open routes so you can prototype quickly.
-          </p>
-        </section>
-        <Link className={buttonVariants({ size: "lg" })} href="/demo">
-          Try a live demo
-        </Link>
+
+        <nav
+          aria-label="On this page"
+          className="mb-14 rounded-xl border border-border/60 bg-muted/20 px-4 py-4 text-sm text-muted-foreground sm:px-5"
+        >
+          <p className="mb-2 font-medium text-foreground">On this page</p>
+          <ul className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
+            <li>
+              <a className={jumpLink} href="#what">
+                What virtual workers are
+              </a>
+            </li>
+            <li>
+              <a className={jumpLink} href="#capabilities">
+                What they can do
+              </a>
+            </li>
+            <li>
+              <a className={jumpLink} href="#setup">
+                Setup
+              </a>
+            </li>
+            <li>
+              <a className={jumpLink} href="#data">
+                Data you get back
+              </a>
+            </li>
+            <li>
+              <a className={jumpLink} href="#integrate">
+                Integrations
+              </a>
+            </li>
+            <li>
+              <a className={jumpLink} href="#contact">
+                Next steps
+              </a>
+            </li>
+          </ul>
+        </nav>
+
+        <article className="space-y-16 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+          <section className="space-y-4" aria-labelledby="what">
+            <SectionTitle id="what">What virtual workers are</SectionTitle>
+            <p>
+              A <strong className="font-medium text-foreground">virtual worker</strong>{" "}
+              is a durable configuration for a specific job your team understands—
+              not a one-off prompt. You give it a{" "}
+              <strong className="font-medium text-foreground">channel</strong>{" "}
+              (voice or browser), a{" "}
+              <strong className="font-medium text-foreground">brief</strong>{" "}
+              (templates or your own plain-English description), and optional
+              structured objectives. Actualizer turns that into runnable behavior:
+              Retell-backed phone agents for voice, and browser automation plans for
+              web workflows.
+            </p>
+            <p>
+              Each run is a <strong className="font-medium text-foreground">task</strong>
+              : queued, executed, logged, and reviewable in your workspace. Voice tasks
+              accumulate transcripts and tool-style extractions; browser tasks
+              produce step traces, screenshots or live frames (where configured), and
+              structured captures. When something does not fit the happy path, items
+              can land in an <strong className="font-medium text-foreground">exceptions</strong>{" "}
+              queue so a human can resolve, annotate, or re-run.
+            </p>
+          </section>
+
+          <section className="space-y-4" aria-labelledby="capabilities">
+            <SectionTitle id="capabilities">What they can do</SectionTitle>
+            <p>
+              Workers are built for repeatability: same playbook every time, with an
+              audit trail. Typical fits include:
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-border/60 bg-card/50 p-4 shadow-xs">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Voice (Retell)
+                </h3>
+                <ul className="mt-3 list-inside list-disc space-y-2 text-sm">
+                  <li>
+                    Outbound or inbound-style calls with natural conversation and
+                    scripted guardrails
+                  </li>
+                  <li>
+                    Intake, scheduling callbacks, eligibility or benefits verification
+                    (IVR-style flows), billing reminders, light QA surveys
+                  </li>
+                  <li>
+                    Structured fields read back from the call (captured data) for CRM
+                    or ops handoff
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-xl border border-border/60 bg-card/50 p-4 shadow-xs">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Browser automation
+                </h3>
+                <ul className="mt-3 list-inside list-disc space-y-2 text-sm">
+                  <li>
+                    Portal navigation, slot search, form fill, and confirmation flows
+                    driven by a compiled plan
+                  </li>
+                  <li>
+                    Simulated runs for demos; production-style runs when your runner
+                    and credentials are wired
+                  </li>
+                  <li>
+                    Artifacts and structured JSON-style payloads suitable for downstream
+                    systems
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p>
+              You can explore presets (intake, scheduling, insurance, QA, billing) and
+              custom voice scenarios on the{" "}
+              <Link className={jumpLink} href="/demo">
+                live demo
+              </Link>
+              .
+            </p>
+          </section>
+
+          <section className="space-y-4" aria-labelledby="setup">
+            <SectionTitle id="setup">How setup works</SectionTitle>
+            <ol className="list-decimal space-y-4 pl-5 marker:font-medium marker:text-foreground">
+              <li>
+                <strong className="text-foreground">Define the job.</strong> Start from
+                a template or write your own description: who the worker represents,
+                what success looks like, tone, compliance boundaries, and what to
+                collect or avoid.
+              </li>
+              <li>
+                <strong className="text-foreground">Choose the channel.</strong> Voice
+                workers get a Retell LLM configuration generated from your description
+                (with your review in the product). Browser workers get a task plan and
+                configuration you can refine before live use.
+              </li>
+              <li>
+                <strong className="text-foreground">Connect the workspace.</strong>{" "}
+                Configure an outbound webhook on{" "}
+                <Link className={jumpLink} href="/settings">
+                  /settings
+                </Link>{" "}
+                if you want HTTP push when tasks finish or exceptions are created; use
+                the{" "}
+                <Link className={jumpLink} href="/docs">
+                  HTTP API
+                </Link>{" "}
+                to list tasks, fetch captured rows, or trigger runs from your own jobs.
+              </li>
+              <li>
+                <strong className="text-foreground">Test end-to-end.</strong> From the
+                worker detail screen, run test calls or browser runs so transcripts,
+                captures, and exceptions behave the way your team expects before you
+                scale volume.
+              </li>
+            </ol>
+          </section>
+
+          <section className="space-y-4" aria-labelledby="data">
+            <SectionTitle id="data">What data you get back</SectionTitle>
+            <p>
+              Every task stores enough context to debug, invoice, and integrate:
+            </p>
+            <ul className="list-inside list-disc space-y-2 pl-1">
+              <li>
+                <strong className="text-foreground">Status and lifecycle</strong> —
+                started and completed timestamps, duration, estimated cost where
+                applicable, terminal status (success vs failure), and error messages
+                when runs fail.
+              </li>
+              <li>
+                <strong className="text-foreground">Voice artifacts</strong> —{" "}
+                full or partial <strong className="text-foreground">transcripts</strong>
+                , Retell call linkage, and live UI state while a call is active
+                (dialing through wrap-up) when webhooks or polling are configured.
+              </li>
+              <li>
+                <strong className="text-foreground">Captured Data</strong> — structured
+                rows attached to the task: a <code className="rounded bg-muted px-1 py-px text-xs">kind</code>
+                , optional label, JSON <code className="rounded bg-muted px-1 py-px text-xs">payload</code>
+                , timestamps, optional structured field summaries for dashboards, and
+                links to contacts or customers when you model them that way.
+              </li>
+              <li>
+                <strong className="text-foreground">Exceptions</strong> — items that
+                need a human: failures, escalations, or data problems, with room for
+                resolution notes so ops can close the loop.
+              </li>
+            </ul>
+            <p>
+              The same captured payloads are bundled into{" "}
+              <strong className="text-foreground">outbound webhooks</strong> when tasks
+              finish, so your CRM, warehouse, or ticketing system can consume one JSON
+              event per completion without polling.
+            </p>
+          </section>
+
+          <section className="space-y-4" aria-labelledby="integrate">
+            <SectionTitle id="integrate">
+              How to integrate with your existing tools
+            </SectionTitle>
+            <p>
+              Actualizer meets you where your automation stack already lives:
+            </p>
+            <dl className="space-y-5">
+              <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">
+                <dt className="font-semibold text-foreground">Outbound webhook</dt>
+                <dd className="mt-2">
+                  Save an HTTPS URL on{" "}
+                  <Link className={jumpLink} href="/settings">
+                    /settings
+                  </Link>{" "}
+                  (or under Dashboard → Settings). Actualizer{" "}
+                  <strong className="text-foreground">POSTs JSON</strong> when tasks
+                  complete or fail (
+                  <code className="rounded bg-muted px-1 py-px text-xs">task.completed</code> /{" "}
+                  <code className="rounded bg-muted px-1 py-px text-xs">task.failed</code>
+                  ), including task metadata,{" "}
+                  <strong className="text-foreground">capturedData</strong>, and linked{" "}
+                  <strong className="text-foreground">exceptions</strong>. A separate{" "}
+                  <code className="rounded bg-muted px-1 py-px text-xs">exception.created</code>{" "}
+                  event fires when a new exception row is created. Signing and richer auth
+                  are on the roadmap—treat the URL as secret for now.
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">
+                <dt className="font-semibold text-foreground">HTTP API</dt>
+                <dd className="mt-2">
+                  Use <code className="rounded bg-muted px-1 py-px text-[13px]">GET /api/v1/tasks</code>{" "}
+                  (optional filters),{" "}
+                  <code className="rounded bg-muted px-1 py-px text-[13px]">GET /api/v1/tasks/{`{id}`}</code>,{" "}
+                  <code className="rounded bg-muted px-1 py-px text-[13px]">GET /api/v1/captured-data</code>,{" "}
+                  <code className="rounded bg-muted px-1 py-px text-[13px]">GET /api/v1/workers</code>,{" "}
+                  <code className="rounded bg-muted px-1 py-px text-[13px]">GET /api/v1/workers/{`{id}`}</code>, and{" "}
+                  <code className="rounded bg-muted px-1 py-px text-[13px]">POST /api/v1/tasks/trigger</code>{" "}
+                  to orchestrate runs from schedulers, ETL, or internal tools. See the{" "}
+                  <Link className={jumpLink} href="/docs">
+                    API reference
+                  </Link>{" "}
+                  for paths and payloads. Partner-style API keys are planned; today&apos;s
+                  routes are oriented toward fast prototyping.
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">
+                <dt className="font-semibold text-foreground">Dashboard-first ops</dt>
+                <dd className="mt-2">
+                  Teams can live in Actualizer for task history, contact context,
+                  captured-field review, and exception handling—then copy or export into
+                  spreadsheets and CRMs until webhooks or API jobs are wired.
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section
+            id="contact"
+            className="scroll-mt-24 space-y-4 rounded-xl border border-border/60 bg-card p-6 shadow-xs sm:p-8"
+            aria-labelledby="contact-heading"
+          >
+            <h2
+              id="contact-heading"
+              className="text-lg font-semibold text-foreground"
+            >
+              Next steps
+            </h2>
+            <p>
+              Try a preset or custom scenario on the demo, compare plans, or talk to us
+              from the floating assistant—we&apos;ll help map your workflows to workers
+              and integrations.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Link className={cn(buttonVariants({ size: "lg" }))} href="/demo">
+                Try a live demo
+              </Link>
+              <Link
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+                href="/pricing"
+              >
+                View pricing
+              </Link>
+              <Link
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+                href="/settings"
+              >
+                Webhook settings
+              </Link>
+              <Link
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+                href="/contact"
+              >
+                Contact us
+              </Link>
+              <Link
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+                href="/docs"
+              >
+                Read the API
+              </Link>
+            </div>
+          </section>
+        </article>
       </main>
       <SiteFooter />
     </div>
@@ -1239,6 +2597,13 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { ConditionalPublicChatbot } from "@/components/public/ConditionalPublicChatbot";
+import { ThemeProvider } from "@/components/theme-provider";
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_KEYWORDS,
+  SITE_NAME,
+  TAGLINE,
+} from "@/lib/site-config";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -1251,15 +2616,45 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const metadataBase = new URL(
+  process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+);
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-  ),
-  title: "Actualizer — Hire Virtual Workers",
-  description:
-    "AI workers that make phone calls and run web tasks for you. Set up once, Actualizer handles the rest.",
+  metadataBase,
+  applicationName: SITE_NAME,
+  title: {
+    default: `${SITE_NAME} — ${TAGLINE}`,
+    template: `%s · ${SITE_NAME}`,
+  },
+  description: DEFAULT_DESCRIPTION,
+  keywords: DEFAULT_KEYWORDS,
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  formatDetection: {
+    telephone: true,
+    email: true,
+  },
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: metadataBase,
+    siteName: SITE_NAME,
+    title: `${SITE_NAME} — ${TAGLINE}`,
+    description: DEFAULT_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} — ${TAGLINE}`,
+    description: DEFAULT_DESCRIPTION,
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
 };
 
@@ -1274,14 +2669,16 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full scroll-smooth antialiased`}
     >
-      <body className="min-h-full flex flex-col">
-        <Script id="color-scheme" strategy="beforeInteractive">
-          {`(function(){function t(){document.documentElement.classList.toggle("dark",window.matchMedia("(prefers-color-scheme: dark)").matches)}t();try{window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change",t)}catch(e){window.matchMedia("(prefers-color-scheme: dark)").addListener(t)}})();`}
+      <body className="flex min-h-full flex-col">
+        <Script id="actualizer-theme-boot" strategy="beforeInteractive">
+          {`(function(){try{var k='actualizer-theme',t=localStorage.getItem(k)||'dark',d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();`}
         </Script>
-        <ConvexClientProvider>
-          {children}
-          <ConditionalPublicChatbot />
-        </ConvexClientProvider>
+        <ThemeProvider>
+          <ConvexClientProvider>
+            {children}
+            <ConditionalPublicChatbot />
+          </ConvexClientProvider>
+        </ThemeProvider>
       </body>
     </html>
   );
@@ -1296,9 +2693,11 @@ export default function RootLayout({
 ```
 import { ImageResponse } from "next/og";
 
+import { DEFAULT_DESCRIPTION, SITE_NAME, TAGLINE } from "@/lib/site-config";
+
 export const runtime = "edge";
 
-export const alt = "Actualizer";
+export const alt = `${SITE_NAME} — ${TAGLINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -1327,7 +2726,7 @@ export default async function OpenGraphImage() {
             maxWidth: 900,
           }}
         >
-          Actualizer — Hire Virtual Workers
+          {SITE_NAME} — {TAGLINE}
         </div>
         <div
           style={{
@@ -1338,8 +2737,7 @@ export default async function OpenGraphImage() {
             lineHeight: 1.35,
           }}
         >
-          AI workers that place calls and run browser tasks with full visibility
-          and CRM-ready data.
+          {DEFAULT_DESCRIPTION}
         </div>
       </div>
     ),
@@ -1364,64 +2762,62 @@ import {
   Headset,
   Calendar,
   Shield,
+  ArrowRight,
 } from "lucide-react";
 
+import {
+  MarketingEyebrow,
+  MarketingSectionHeader,
+} from "@/components/public/marketing-primitives";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { buttonVariants } from "@/components/ui/button";
+import { homePageMetadata } from "@/lib/page-metadata";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-  title: "Actualizer — Hire Virtual Workers",
-  description:
-    "AI workers that place calls and run web tasks. Built for ops teams who need reliable automation with a paper trail.",
-  openGraph: {
-    title: "Actualizer — Hire Virtual Workers",
-    description:
-      "AI workers for phone and browser workflows. Try templates for intake, scheduling, insurance verification, and more.",
-    url: "https://actualizer.app",
-    siteName: "Actualizer",
-    locale: "en_US",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Actualizer — Hire Virtual Workers",
-    description: "AI workers for phone and browser workflows.",
-  },
-};
+export const metadata: Metadata = homePageMetadata();
 
 export default function Home() {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
 
-      <main className="flex flex-1 flex-col">
+      <main className="page-enter flex flex-1 flex-col">
         <section
           aria-labelledby="hero-heading"
-          className="relative border-b border-border/60"
+          className="relative overflow-hidden border-b border-border/55 dark:border-border/40"
         >
-          <div className="mx-auto flex max-w-5xl flex-col gap-10 px-6 py-20 sm:py-28 lg:py-32">
-            <div className="max-w-3xl space-y-6">
-              <p className="text-sm font-medium uppercase tracking-widest text-primary">
-                Virtual workers
-              </p>
+          <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden>
+            <div className="absolute inset-0 bg-gradient-to-b from-muted/40 via-background to-background dark:from-muted/15 dark:via-background dark:to-background" />
+            <div className="absolute -top-[52%] left-1/2 h-[min(88vh,840px)] w-[min(132vw,1180px)] -translate-x-1/2 rounded-[50%] bg-primary/[0.07] blur-[100px] dark:bg-primary/[0.11]" />
+            <div className="absolute top-[28%] -right-[12%] h-[min(52vw,440px)] w-[min(52vw,440px)] rounded-full bg-primary/[0.045] blur-[90px] dark:bg-primary/[0.075]" />
+          </div>
+          <div className="relative mx-auto flex max-w-5xl flex-col gap-12 px-6 py-20 sm:gap-14 sm:py-28 lg:py-36">
+            <div className="max-w-3xl space-y-7">
+              <MarketingEyebrow>Virtual workers</MarketingEyebrow>
               <h1
                 id="hero-heading"
-                className="text-balance text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl lg:leading-[1.08]"
+                className="text-balance text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-[3.35rem] lg:leading-[1.06]"
               >
                 Actualizer — Hire Virtual Workers.
               </h1>
-              <p className="max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground sm:text-xl">
+              <p className="max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground sm:text-xl sm:leading-relaxed">
                 We set up AI workers that place calls, follow scripts, and carry
                 out web tasks on your behalf—so you can hand off repetitive
                 outreach and browser work without hiring a full team.
               </p>
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
-                  className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}
+                  className={cn(
+                    buttonVariants({ size: "lg" }),
+                    "group w-full gap-2 shadow-md shadow-primary/15 sm:w-auto",
+                  )}
                   href="/demo"
                 >
-                  Try a Live Demo
+                  Try a live demo
+                  <ArrowRight
+                    className="size-4 opacity-90 transition-transform duration-200 group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
                 </Link>
                 <Link
                   className={cn(
@@ -1430,9 +2826,13 @@ export default function Home() {
                   )}
                   href="#how-it-works"
                 >
-                  How It Works
+                  How it works
                 </Link>
               </div>
+              <p className="text-xs leading-relaxed text-muted-foreground/90">
+                Voice via Retell · Browser automation · Dashboard transcripts &
+                captured fields
+              </p>
             </div>
           </div>
         </section>
@@ -1440,26 +2840,16 @@ export default function Home() {
         <section
           id="how-it-works"
           aria-labelledby="how-steps-heading"
-          className="scroll-mt-16 border-b border-border/60 bg-muted/[0.35]"
+          className="scroll-mt-16 border-b border-border/55 bg-muted/[0.28] dark:border-border/40 dark:bg-muted/[0.08]"
         >
-          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-            <div className="max-w-2xl">
-              <p className="text-sm font-medium uppercase tracking-widest text-primary">
-                How It Works
-              </p>
-              <h2
-                id="how-steps-heading"
-                className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
-              >
-                From template to live run in three steps
-              </h2>
-              <p className="mt-4 text-muted-foreground leading-relaxed sm:text-lg">
-                Spin up a worker, describe the job in plain English, then follow
-                along as they call or browse—with transcripts, screenshots, and
-                structured data you can use downstream.
-              </p>
-            </div>
-            <ol className="mt-14 grid list-none gap-10 md:mt-16 md:grid-cols-3 md:gap-0 md:divide-x md:divide-border/50">
+          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-28">
+            <MarketingSectionHeader
+              eyebrow="How it works"
+              titleId="how-steps-heading"
+              title="From template to live run in three steps"
+              description="Spin up a worker, describe the job in plain English, then follow along as they call or browse—with transcripts, screenshots, and structured data you can use downstream."
+            />
+            <ol className="mt-14 grid list-none gap-10 md:mt-20 md:grid-cols-3 md:gap-0 md:divide-x md:divide-border/45 dark:md:divide-border/35">
               {[
                 {
                   title: "Pick a worker",
@@ -1487,23 +2877,23 @@ export default function Home() {
                   <div className="flex flex-col items-start sm:flex-row sm:gap-5 md:flex-col md:gap-0">
                     <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-start sm:gap-3">
                       <span
-                        className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold tabular-nums text-primary-foreground shadow-sm"
+                        className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-semibold tabular-nums text-primary-foreground shadow-sm ring-4 ring-primary/10 dark:ring-primary/20"
                         aria-hidden
                       >
                         {index + 1}
                       </span>
                       <div
-                        className="flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-xs"
+                        className="flex size-[3.75rem] items-center justify-center rounded-2xl border border-primary/18 bg-primary/[0.08] text-primary shadow-sm dark:border-primary/25 dark:bg-primary/[0.12]"
                         aria-hidden
                       >
                         <item.Icon className="size-7" strokeWidth={1.5} />
                       </div>
                     </div>
-                    <div className="mt-5 min-w-0 sm:mt-0 md:mt-6">
+                    <div className="mt-5 min-w-0 sm:mt-0 md:mt-7">
                       <h3 className="text-lg font-semibold tracking-tight text-foreground">
                         {item.title}
                       </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
                         {item.blurb}
                       </p>
                     </div>
@@ -1511,21 +2901,28 @@ export default function Home() {
                 </li>
               ))}
             </ol>
-            <div className="mt-12 flex flex-wrap items-center gap-4 border-t border-border/50 pt-10">
+            <div className="mt-14 flex flex-wrap items-center gap-3 border-t border-border/50 pt-12 dark:border-border/35 md:mt-16">
               <Link
                 href="/demo"
-                className={cn(buttonVariants({ size: "lg" }), "inline-flex")}
+                className={cn(
+                  buttonVariants({ size: "lg" }),
+                  "group inline-flex gap-2",
+                )}
               >
-                Try a live demo
+                Launch demo
+                <ArrowRight
+                  className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </Link>
               <Link
                 href="/how-it-works"
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "lg" }),
-                  "inline-flex text-muted-foreground",
+                  "inline-flex text-muted-foreground hover:text-foreground",
                 )}
               >
-                Read the full walkthrough →
+                Full walkthrough
               </Link>
             </div>
           </div>
@@ -1534,25 +2931,16 @@ export default function Home() {
         <section
           id="use-cases"
           aria-labelledby="use-cases-heading"
-          className="scroll-mt-16 border-b border-border/60"
+          className="scroll-mt-16 border-b border-border/55 dark:border-border/40"
         >
-          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-            <div className="max-w-2xl">
-              <p className="text-sm font-medium uppercase tracking-widest text-primary">
-                Use Cases
-              </p>
-              <h2
-                id="use-cases-heading"
-                className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl"
-              >
-                Built for teams drowning in repeatable work
-              </h2>
-              <p className="mt-4 text-muted-foreground leading-relaxed sm:text-lg">
-                Voice workers handle calls and narration; browser workers tackle
-                portals and forms—so humans stay on exceptions and relationships.
-              </p>
-            </div>
-            <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:gap-6">
+          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-28">
+            <MarketingSectionHeader
+              eyebrow="Use cases"
+              titleId="use-cases-heading"
+              title="Built for teams drowning in repeatable work"
+              description="Voice workers handle calls and narration; browser workers tackle portals and forms—so humans stay on exceptions and relationships."
+            />
+            <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:mt-14 lg:gap-6">
               {[
                 {
                   title: "Homecare Intake",
@@ -1577,9 +2965,9 @@ export default function Home() {
               ].map((u) => (
                 <div
                   key={u.title}
-                  className="group flex flex-col rounded-2xl border border-border/60 bg-card p-6 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-primary/25 hover:shadow-md sm:p-7"
+                  className="group relative flex flex-col overflow-hidden rounded-2xl border border-border/55 bg-card p-6 shadow-sm ring-1 ring-black/[0.03] transition-[border-color,box-shadow,transform] duration-200 hover:border-primary/28 hover:shadow-md hover:ring-primary/10 dark:ring-white/[0.04] dark:hover:border-primary/35 sm:p-7"
                 >
-                  <div className="flex size-12 items-center justify-center rounded-xl border border-primary/15 bg-primary/10 text-primary transition-colors group-hover:border-primary/25 group-hover:bg-primary/[0.14]">
+                  <div className="flex size-12 items-center justify-center rounded-xl border border-primary/16 bg-primary/[0.07] text-primary transition-colors duration-200 group-hover:border-primary/28 group-hover:bg-primary/[0.11] dark:bg-primary/[0.10]">
                     <u.icon className="size-6" strokeWidth={1.5} aria-hidden />
                   </div>
                   <h3 className="mt-5 text-lg font-semibold tracking-tight text-foreground">
@@ -1590,9 +2978,10 @@ export default function Home() {
                   </p>
                   <Link
                     href="/demo"
-                    className="mt-5 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
+                    className="mt-6 inline-flex items-center gap-1 text-sm font-medium text-primary transition-colors duration-150 hover:gap-1.5 hover:text-primary/90"
                   >
-                    Try a related demo →
+                    Try a related demo
+                    <ArrowRight className="size-3.5" aria-hidden />
                   </Link>
                 </div>
               ))}
@@ -1603,53 +2992,105 @@ export default function Home() {
         <section
           id="live-demo"
           aria-labelledby="demo-heading"
-          className="scroll-mt-16 border-b border-border/60"
+          className="scroll-mt-16 border-b border-border/55 dark:border-border/40"
         >
-          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-            <h2
-              id="demo-heading"
-              className="text-2xl font-semibold tracking-tight text-foreground"
-            >
-              Try a live demo
-            </h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground leading-relaxed">
-              Hear a worker on your phone or watch a browser flow stream
-              screenshots with captured fields updating beside it.
-            </p>
-            <Link
-              href="/demo"
-              className={cn(buttonVariants({ size: "lg" }), "mt-6 inline-flex")}
-            >
-              Go to demo
-            </Link>
+          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-28">
+            <div className="rounded-2xl border border-border/55 bg-gradient-to-br from-muted/50 via-card to-card p-8 shadow-sm ring-1 ring-black/[0.03] dark:from-muted/12 dark:via-card dark:to-card dark:ring-white/[0.04] sm:p-10 md:p-12">
+              <div className="max-w-2xl space-y-4">
+                <MarketingEyebrow>Interactive</MarketingEyebrow>
+                <h2
+                  id="demo-heading"
+                  className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
+                >
+                  Try a live demo
+                </h2>
+                <p className="text-pretty text-muted-foreground leading-relaxed sm:text-lg">
+                  Hear a worker on your phone or watch a browser flow stream
+                  screenshots with captured fields updating beside it.
+                </p>
+              </div>
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/demo"
+                  className={cn(
+                    buttonVariants({ size: "lg" }),
+                    "group gap-2",
+                  )}
+                >
+                  Open demo
+                  <ArrowRight
+                    className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                    aria-hidden
+                  />
+                </Link>
+                <Link
+                  href="/docs"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "lg" }),
+                  )}
+                >
+                  API overview
+                </Link>
+              </div>
+            </div>
           </div>
         </section>
 
         <section
           id="pricing"
           aria-labelledby="pricing-heading"
-          className="scroll-mt-16 border-b border-border/60 bg-muted/30"
+          className="scroll-mt-16 border-b border-border/55 bg-muted/[0.22] dark:border-border/40 dark:bg-muted/[0.06]"
         >
-          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-            <h2
-              id="pricing-heading"
-              className="text-2xl font-semibold tracking-tight text-foreground"
-            >
-              Pricing
-            </h2>
-            <p className="mt-3 max-w-2xl text-muted-foreground leading-relaxed">
-              Start with a single worker, grow to five, or talk to us for custom
-              throughput, compliance, and integrations.
-            </p>
-            <Link
-              href="/pricing"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "lg" }),
-                "mt-6 inline-flex",
-              )}
-            >
-              View plans
-            </Link>
+          <div className="mx-auto max-w-5xl px-6 py-20 sm:py-28">
+            <div className="flex flex-col gap-10 md:flex-row md:items-end md:justify-between md:gap-12">
+              <MarketingSectionHeader
+                eyebrow="Pricing"
+                titleId="pricing-heading"
+                title="Plans that scale with your automation"
+                description="Start with a single worker, grow to a fleet, or talk to us for custom throughput and integrations."
+                className="md:max-w-xl"
+              />
+              <Link
+                href="/pricing"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "lg" }),
+                  "shrink-0 self-start md:self-auto",
+                )}
+              >
+                Compare tiers
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <section className="border-b border-border/55 bg-gradient-to-b from-primary/[0.07] via-background to-background dark:border-border/40 dark:from-primary/[0.11]">
+          <div className="mx-auto flex max-w-5xl flex-col items-start gap-6 px-6 py-16 sm:flex-row sm:items-center sm:justify-between sm:py-20">
+            <div className="max-w-xl space-y-2">
+              <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                Ready to hand off the repetitive work?
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Talk through your workflows—we&apos;ll map voice and browser paths
+                and show you a pilot on your real scenarios.
+              </p>
+            </div>
+            <div className="flex w-full shrink-0 flex-col gap-3 sm:w-auto sm:flex-row">
+              <Link
+                href="/contact"
+                className={cn(buttonVariants({ size: "lg" }), "justify-center")}
+              >
+                Contact sales
+              </Link>
+              <Link
+                href="/demo"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "lg" }),
+                  "justify-center",
+                )}
+              >
+                Try demo first
+              </Link>
+            </div>
           </div>
         </section>
       </main>
@@ -1667,35 +3108,56 @@ export default function Home() {
 
 ```
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
+import { MarketingSectionHeader } from "@/components/public/marketing-primitives";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { buttonVariants } from "@/components/ui/button";
+import { publicPageMeta } from "@/lib/page-metadata";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPageMeta({
   title: "Pricing",
-  description: "Starter, Growth, and Custom tiers for Actualizer.",
-};
+  description:
+    "Starter, Growth, and Custom plans for teams scaling phone and browser automation—transparent packaging you can share with procurement.",
+  path: "/pricing",
+});
+
+type PlanParam = "starter" | "growth" | "custom";
 
 function Tier({
   name,
   blurb,
+  plan,
+  emphasized,
   children,
 }: {
   name: string;
   blurb: string;
-  children: React.ReactNode;
+  plan: PlanParam;
+  emphasized?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col rounded-xl border border-border/60 bg-card p-6 shadow-xs">
-      <h2 className="text-lg font-semibold text-foreground">{name}</h2>
-      <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+    <div
+      className={cn(
+        "flex h-full flex-col rounded-2xl border border-border/55 bg-card p-6 shadow-sm ring-1 ring-black/[0.03] transition-[border-color,box-shadow] duration-200 hover:border-primary/25 hover:shadow-md dark:ring-white/[0.04] md:p-7",
+        emphasized &&
+          "border-primary/28 shadow-md ring-primary/15 hover:border-primary/35 md:relative md:z-[1]",
+      )}
+    >
+      <h3 className="text-lg font-semibold tracking-tight text-foreground">
+        {name}
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         {blurb}
       </p>
-      <ul className="mt-4 flex-1 space-y-2 text-sm text-foreground">{children}</ul>
+      <ul className="mt-5 flex-1 space-y-2.5 text-sm text-foreground">
+        {children}
+      </ul>
       <Link
-        href="/how-it-works#contact"
-        className={cn(buttonVariants(), "mt-6 w-full justify-center")}
+        href={`/contact?plan=${plan}`}
+        className={cn(buttonVariants({ size: "lg" }), "mt-8 w-full justify-center")}
       >
         Get started
       </Link>
@@ -1707,58 +3169,258 @@ export default function PricingPage() {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-background">
       <SiteHeader />
-      <main className="mx-auto max-w-5xl flex-1 px-6 py-16">
-        <header className="mb-12 max-w-2xl space-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-            Pricing
-          </h1>
-          <p className="text-muted-foreground leading-relaxed">
-            Start with a single worker, scale to a small fleet, or talk to us for
-            unlimited concurrency and enterprise controls. Auth and billing
-            follow in the next release — for now every tier routes to a contact
-            handoff.
-          </p>
+      <main className="page-enter mx-auto max-w-5xl flex-1 px-6 py-16 sm:py-20">
+        <header className="mb-14 md:mb-16">
+          <MarketingSectionHeader
+            eyebrow="Pricing"
+            heading="h1"
+            title="Simple tiers, serious automation"
+            description={
+              <>
+                Three options: prove value with one worker, run a small fleet,
+                or go unlimited with custom integrations and enterprise support.{" "}
+                <strong className="font-medium text-foreground">
+                  Auth and billing are next
+                </strong>
+                —today, every plan uses{" "}
+                <Link
+                  href="/contact"
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  Contact us
+                </Link>{" "}
+                after you pick{" "}
+                <strong className="font-medium text-foreground">
+                  Get started
+                </strong>
+                .
+              </>
+            }
+          />
         </header>
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-3 md:gap-7">
           <Tier
             name="Starter"
-            blurb="Best for proving one workflow end-to-end with your team."
+            plan="starter"
+            blurb="Prove one workflow end-to-end with your team before you scale."
           >
-            <li>• 1 concurrent virtual worker</li>
-            <li>• Dashboard + task history</li>
-            <li>• Email support</li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>
+                <strong className="font-medium text-foreground">1</strong> concurrent
+                virtual worker
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>Dashboard + task history</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>Email support</span>
+            </li>
           </Tier>
           <Tier
             name="Growth"
-            blurb="Operational teams running several flows at once."
+            plan="growth"
+            emphasized
+            blurb="Operational teams running several phone or browser flows at once."
           >
-            <li>• Up to 5 workers</li>
-            <li>• Webhooks + HTTP API</li>
-            <li>• Shared exception queue</li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>
+                Up to <strong className="font-medium text-foreground">5</strong>{" "}
+                workers
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>Webhooks + HTTP API</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>Shared exception queue</span>
+            </li>
           </Tier>
           <Tier
             name="Custom"
-            blurb="High volume, compliance reviews, and deep integrations."
+            plan="custom"
+            blurb="High volume, compliance reviews, and deep integrations with your stack."
           >
-            <li>• Unlimited workers</li>
-            <li>• Dedicated success engineer</li>
-            <li>• Custom integrations & SLAs</li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>
+                <strong className="font-medium text-foreground">Unlimited</strong>{" "}
+                workers
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>Dedicated success engineer</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-muted-foreground">•</span>
+              <span>
+                Custom integrations, SLAs, and rollout support
+              </span>
+            </li>
           </Tier>
         </div>
-        <section
-          id="contact"
-          className="mt-16 scroll-mt-20 rounded-xl border border-border/60 bg-muted/25 p-8"
-        >
-          <h2 className="text-lg font-semibold text-foreground">Contact us</h2>
-          <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-            Billing portals are on the roadmap. Share your use case via the
-            in-app lead form or the floating assistant—our team will follow up
-            with a concrete rollout plan.
-          </p>
-        </section>
+        <p className="mt-12 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          Questions before you choose?{" "}
+          <Link
+            href="/contact"
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Contact us
+          </Link>{" "}
+          or use the in-page assistant on any public site screen.
+        </p>
       </main>
       <SiteFooter />
     </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/settings/page.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AppearanceThemeSection } from "@/components/appearance-theme-section";
+import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
+import { SettingsWebhookForm } from "@/components/dashboard/SettingsWebhookForm";
+import { publicPageMeta } from "@/lib/page-metadata";
+
+export const metadata: Metadata = publicPageMeta({
+  title: "Settings",
+  description:
+    "Configure outbound webhooks and integration endpoints for your Actualizer workspace (pilot / pre-production).",
+  path: "/settings",
+});
+
+export default function PublicSettingsPage() {
+  return (
+    <div className="flex min-h-full flex-1 flex-col bg-background">
+      <SiteHeader />
+      <main className="page-enter mx-auto max-w-2xl flex-1 px-6 py-16">
+        <header className="mb-8 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Workspace
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+            Settings
+          </h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            <strong className="font-medium text-foreground">No authentication yet</strong>
+            —this page is for development and internal pilots. Do not rely on it for
+            production tenant isolation until auth ships.
+          </p>
+        </header>
+
+        <AppearanceThemeSection />
+
+        <section className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-5 text-sm leading-relaxed text-muted-foreground">
+          <h2 className="text-base font-semibold text-foreground">Outbound webhook</h2>
+          <p>
+            When a URL is saved, Convex delivers{" "}
+            <strong className="font-medium text-foreground">POST</strong> requests with{" "}
+            <code className="rounded bg-muted px-1 py-px text-xs">Content-Type: application/json</code>.
+          </p>
+          <ul className="list-inside list-disc space-y-1.5 pl-1">
+            <li>
+              <code className="rounded bg-muted px-1 text-[13px]">task.completed</code> /{" "}
+              <code className="rounded bg-muted px-1 text-[13px]">task.failed</code> — task
+              summary, captured data rows, and linked exception rows (if any).
+            </li>
+            <li>
+              <code className="rounded bg-muted px-1 text-[13px]">exception.created</code>{" "}
+              — fired when a new exception is recorded (e.g. browser/voice automation
+              failure). You may receive this before or in addition to the task event for
+              the same run.
+            </li>
+          </ul>
+          <p>
+            API details:{" "}
+            <Link href="/docs" className="font-medium text-primary underline-offset-4 hover:underline">
+              /docs
+            </Link>
+            .
+          </p>
+        </section>
+
+        <div className="mt-8">
+          <SettingsWebhookForm />
+        </div>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: app/twitter-image.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import { ImageResponse } from "next/og";
+
+import { DEFAULT_DESCRIPTION, SITE_NAME, TAGLINE } from "@/lib/site-config";
+
+export const runtime = "edge";
+
+export const alt = `${SITE_NAME} — ${TAGLINE}`;
+export const size = { width: 1200, height: 630 };
+export const contentType = "image/png";
+
+export default async function TwitterImage() {
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          padding: 80,
+          background:
+            "linear-gradient(145deg, #0f172a 0%, #1e3a5f 55%, #0f172a 100%)",
+          color: "white",
+          fontFamily: "system-ui, sans-serif",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 56,
+            fontWeight: 600,
+            letterSpacing: -1,
+            lineHeight: 1.1,
+            maxWidth: 900,
+          }}
+        >
+          {SITE_NAME} — {TAGLINE}
+        </div>
+        <div
+          style={{
+            marginTop: 24,
+            fontSize: 26,
+            opacity: 0.85,
+            maxWidth: 780,
+            lineHeight: 1.35,
+          }}
+        >
+          {DEFAULT_DESCRIPTION}
+        </div>
+      </div>
+    ),
+    { ...size },
   );
 }
 ```
@@ -1802,6 +3464,31 @@ export default function PricingPage() {
   "menuColor": "default",
   "menuAccent": "subtle",
   "registries": {}
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/appearance-theme-section.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import { ThemeToggle } from "@/components/theme-toggle";
+
+export function AppearanceThemeSection() {
+  return (
+    <section className="space-y-3 rounded-xl border border-border/60 bg-card p-5 shadow-xs">
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">Appearance</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Light, dark, or match your system. Your choice is saved in this browser.
+        </p>
+      </div>
+      <ThemeToggle />
+    </section>
+  );
 }
 ```
 
@@ -1877,6 +3564,611 @@ export function ConvexPing() {
   }
 
   return <ConvexPingInner />;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/crm/CrmHub.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useQuery } from "convex/react";
+import { Building2, Contact, Database, ExternalLink } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+
+import { buttonVariants } from "@/components/ui/button";
+import {
+  DashboardEmptyState,
+  DashboardTableSkeleton,
+  dashRow,
+} from "@/components/dashboard/dashboard-states";
+import { cn } from "@/lib/utils";
+
+type CrmHubProps = {
+  /** When true, shown under public marketing header (slightly more explain copy). */
+  variant?: "public" | "dashboard";
+};
+
+function formatCaptured(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ts));
+}
+
+export function CrmHub({ variant = "dashboard" }: CrmHubProps) {
+  const router = useRouter();
+  const contacts = useQuery(api.contacts.listForTable, {});
+  const customers = useQuery(api.customers.listForTable, {});
+  const captured = useQuery(api.dashboard.recentCapturedData, {});
+
+  const loading =
+    contacts === undefined ||
+    customers === undefined ||
+    captured === undefined;
+
+  const contactPreview = contacts?.slice(0, 8) ?? [];
+  const customerPreview = customers?.slice(0, 8) ?? [];
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-8">
+      <header className="space-y-2 border-b border-border/45 pb-6 dark:border-border/35">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
+          CRM
+        </h1>
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground md:text-[0.9375rem]">
+          Accounts, contacts, and everything your workers capture—one place to
+          see what would sync to Salesforce, HubSpot, or your own API. Data
+          comes straight from Convex; integrations map these tables and{" "}
+          <code className="rounded bg-muted px-1 py-px text-xs">capturedData</code>{" "}
+          rows.
+        </p>
+        {variant === "public" ? (
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            Runs <Link className="text-primary underline-offset-4 hover:underline" href="/demo">live demos</Link>{" "}
+            write real rows here (for example scheduling confirmations). Use the
+            dashboard for full edit workflows.
+          </p>
+        ) : null}
+      </header>
+
+      {loading ? (
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-24 animate-pulse rounded-xl border border-border/60 bg-muted/20"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-border/60 bg-card px-5 py-4 shadow-xs">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Building2 className="size-4" strokeWidth={1.75} aria-hidden />
+              <span className="text-[11px] font-semibold uppercase tracking-wide">
+                Accounts
+              </span>
+            </div>
+            <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+              {customers.length}
+            </p>
+            <Link
+              href="/dashboard/customers"
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "mt-1 h-auto p-0 text-xs text-primary",
+              )}
+            >
+              Manage customers
+            </Link>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card px-5 py-4 shadow-xs">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Contact className="size-4" strokeWidth={1.75} aria-hidden />
+              <span className="text-[11px] font-semibold uppercase tracking-wide">
+                Contacts
+              </span>
+            </div>
+            <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+              {contacts.length}
+            </p>
+            <Link
+              href="/dashboard/contacts"
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "mt-1 h-auto p-0 text-xs text-primary",
+              )}
+            >
+              Manage contacts
+            </Link>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card px-5 py-4 shadow-xs">
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Database className="size-4" strokeWidth={1.75} aria-hidden />
+              <span className="text-[11px] font-semibold uppercase tracking-wide">
+                Recent captures
+              </span>
+            </div>
+            <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+              {captured.length}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Newest rows listed in the feed (sample)
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-2 lg:items-start">
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
+              Captured data feed
+            </h2>
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Dashboard overview
+              <ExternalLink className="size-3 opacity-70" aria-hidden />
+            </Link>
+          </div>
+          <div className="rounded-lg border border-border bg-card">
+            {captured === undefined ? (
+              <ul className="divide-y divide-border p-2">
+                {[0, 1, 2, 3].map((i) => (
+                  <li key={i} className="px-3 py-3">
+                    <div className="h-3 w-28 animate-pulse rounded bg-muted/50" />
+                    <div className="mt-2 h-3 w-full animate-pulse rounded bg-muted/40" />
+                  </li>
+                ))}
+              </ul>
+            ) : captured.length === 0 ? (
+              <DashboardEmptyState
+                className="border-none py-10"
+                title="No captures yet"
+                description="Run a voice or browser demo—or any worker—so structured fields appear here. This feed is the same data your CRM integration consumes."
+              />
+            ) : (
+              <ul className="divide-y divide-border">
+                {captured.map((row) => (
+                  <li
+                    key={row.id}
+                    className={cn("px-4 py-3", dashRow, "hover:bg-muted/15")}
+                  >
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {row.kind.replace(/_/g, " ")}
+                    </p>
+                    <p className="mt-1 line-clamp-2 text-sm text-foreground">
+                      {row.label ?? row.payloadPreview ?? "—"}
+                    </p>
+                    <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      {row.workerId ? (
+                        <Link
+                          href={`/dashboard/workers/${row.workerId}`}
+                          className="font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+                        >
+                          {row.workerName}
+                        </Link>
+                      ) : (
+                        <span>{row.workerName}</span>
+                      )}
+                      <span aria-hidden>·</span>
+                      <time dateTime={new Date(row.capturedAt).toISOString()}>
+                        {formatCaptured(row.capturedAt)}
+                      </time>
+                      {row.taskId ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <Link
+                            href="/dashboard/tasks"
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            Task in console
+                          </Link>
+                        </>
+                      ) : null}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <div className="space-y-8">
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
+              Contacts
+            </h2>
+            {contacts === undefined ? (
+              <DashboardTableSkeleton rows={4} />
+            ) : contacts.length === 0 ? (
+              <DashboardEmptyState
+                title="No contacts"
+                description="Add contacts from the dashboard or link them when logging calls."
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-border/60">
+                <table className="w-full min-w-[480px] border-collapse text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Name
+                      </th>
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Phone
+                      </th>
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Email
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contactPreview.map((row) => (
+                      <tr
+                        key={row._id}
+                        role="link"
+                        tabIndex={0}
+                        className={cn(
+                          "cursor-pointer border-b border-border/40 last:border-0",
+                          dashRow,
+                          "hover:bg-muted/25",
+                        )}
+                        onClick={() =>
+                          router.push(`/dashboard/contacts/${row._id}`)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            router.push(`/dashboard/contacts/${row._id}`);
+                          }
+                        }}
+                      >
+                        <td className="max-w-[200px] truncate px-3 py-2.5 font-medium">
+                          {row.displayName}
+                        </td>
+                        <td className="px-3 py-2.5 text-muted-foreground">
+                          {row.phone ?? "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-muted-foreground">
+                          {row.email ?? "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {contacts && contacts.length > 8 ? (
+              <Link
+                href="/dashboard/contacts"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              >
+                All contacts
+              </Link>
+            ) : null}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
+              Customers (accounts)
+            </h2>
+            {customers === undefined ? (
+              <DashboardTableSkeleton rows={4} />
+            ) : customers.length === 0 ? (
+              <DashboardEmptyState
+                title="No customers"
+                description="Create accounts to roll up contacts, calls, and captures."
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-border/60">
+                <table className="w-full min-w-[480px] border-collapse text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Name
+                      </th>
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Status
+                      </th>
+                      <th className="px-3 py-2 font-medium text-muted-foreground">
+                        Contacts
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customerPreview.map((row) => (
+                      <tr
+                        key={row._id}
+                        role="link"
+                        tabIndex={0}
+                        className={cn(
+                          "cursor-pointer border-b border-border/40 last:border-0",
+                          dashRow,
+                          "hover:bg-muted/25",
+                        )}
+                        onClick={() =>
+                          router.push(`/dashboard/customers/${row._id}`)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            router.push(`/dashboard/customers/${row._id}`);
+                          }
+                        }}
+                      >
+                        <td className="max-w-[220px] truncate px-3 py-2.5 font-medium">
+                          {row.name}
+                        </td>
+                        <td className="px-3 py-2.5 capitalize text-muted-foreground">
+                          {row.status}
+                        </td>
+                        <td className="px-3 py-2.5 tabular-nums text-muted-foreground">
+                          {row.contactCount}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {customers && customers.length > 8 ? (
+              <Link
+                href="/dashboard/customers"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              >
+                All customers
+              </Link>
+            ) : null}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/dashboard/browser-run-demo-viewport.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import type { Doc } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
+
+type LiveSession = Doc<"browserLiveSessions">;
+type Task = Doc<"tasks">;
+
+type CapturedRow = Doc<"capturedData">;
+
+function payloadPreview(payload: unknown): string {
+  if (payload === null || payload === undefined) return "—";
+  try {
+    const s = JSON.stringify(payload, null, 0);
+    return s.length > 280 ? `${s.slice(0, 277)}…` : s;
+  } catch {
+    return String(payload);
+  }
+}
+
+export function BrowserRunCrmPreview({
+  captured,
+  session,
+  task,
+  running,
+  loading,
+}: {
+  captured: CapturedRow[] | undefined;
+  session: LiveSession;
+  task: Task;
+  running: boolean;
+  loading: boolean;
+}) {
+  const liveRows: { key: string; field: string; value: string }[] = [
+    {
+      key: "step",
+      field: "Automation step",
+      value:
+        session.stepNumber != null ? `Step ${session.stepNumber}` : "Starting…",
+    },
+    {
+      key: "page",
+      field: "Page",
+      value:
+        session.currentTitle?.trim() ||
+        (running ? "Loading…" : "—"),
+    },
+    {
+      key: "action",
+      field: "Last action",
+      value:
+        session.actionLine?.trim() ||
+        (running ? "In progress…" : "—"),
+    },
+    {
+      key: "url",
+      field: "URL",
+      value:
+        session.currentUrl?.trim() ||
+        (running ? "…" : "—"),
+    },
+  ];
+
+  const capturedSorted =
+    captured?.slice().sort((a, b) => a.capturedAt - b.capturedAt) ?? [];
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+      <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-4 py-2.5">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          CRM preview — this run
+        </p>
+        {running ? (
+          <span className="text-[10px] font-medium uppercase tracking-wide text-primary">
+            Syncing…
+          </span>
+        ) : task.status === "completed" ? (
+          <span className="text-[10px] font-medium uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+            Run complete
+          </span>
+        ) : null}
+      </div>
+      <div className="max-h-[min(52vh,420px)] overflow-auto">
+        {loading ? (
+          <p className="px-4 py-6 text-sm text-muted-foreground">Loading captures…</p>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-border/50 bg-muted/20 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-2 font-medium">Field</th>
+                <th className="px-4 py-2 font-medium">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {liveRows.map((r) => (
+                <tr key={r.key} className="border-b border-border/40">
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">
+                    {r.field}
+                  </td>
+                  <td className="max-w-[min(52vw,320px)] break-words px-4 py-2.5 font-medium text-foreground">
+                    {r.value}
+                  </td>
+                </tr>
+              ))}
+              {capturedSorted.map((row) => (
+                <tr
+                  key={row._id}
+                  className="border-b border-border/40 bg-primary/[0.03]"
+                >
+                  <td className="px-4 py-2.5 align-top">
+                    <span className="font-medium text-foreground">
+                      {row.label?.trim() || row.kind}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                      {row.kind}
+                    </span>
+                  </td>
+                  <td className="max-w-[min(52vw,360px)] break-words px-4 py-2.5 align-top text-xs leading-relaxed text-foreground">
+                    {payloadPreview(row.payload)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <p className="border-t border-border/50 px-4 py-2 text-[10px] leading-relaxed text-muted-foreground">
+        Rows mirror <code className="rounded bg-muted px-1">capturedData</code>{" "}
+        for this task—the same payloads you&apos;d POST to Salesforce, HubSpot, or
+        your warehouse.
+      </p>
+    </div>
+  );
+}
+
+/** Faux browser chrome with a CSS-animated cursor (no screenshot APIs). */
+export function BrowserChromeWithAnimatedCursor({
+  session,
+  running,
+}: {
+  session: LiveSession;
+  running: boolean;
+}) {
+  const url =
+    session.currentUrl?.trim() ||
+    "https://portal.example-clinic.health/schedule";
+  const shortUrl = url.length > 42 ? `${url.slice(0, 40)}…` : url;
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
+      <p className="border-b border-border/50 bg-muted/35 px-3 py-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+        Automation viewport (demo motion)
+      </p>
+      <div className="relative flex aspect-video w-full flex-col overflow-hidden bg-gradient-to-b from-muted/50 to-muted/80">
+        <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/40 bg-background/90 px-2">
+          <span className="size-2 rounded-full bg-red-400/90" aria-hidden />
+          <span className="size-2 rounded-full bg-amber-400/90" aria-hidden />
+          <span className="size-2 rounded-full bg-emerald-400/90" aria-hidden />
+          <div className="ml-2 min-w-0 flex-1 truncate rounded-md border border-border/50 bg-muted/40 px-2 py-1 font-mono text-[10px] text-foreground/90">
+            {shortUrl}
+          </div>
+        </div>
+        <div className="relative min-h-0 flex-1 p-3 sm:p-4">
+          <div className="mx-auto flex h-full min-h-[140px] max-w-[92%] flex-col rounded-lg border border-border/50 bg-card/95 p-3 shadow-sm">
+            <div className="h-2 w-2/5 rounded bg-muted" />
+            <div className="mt-3 grid gap-2">
+              <div
+                className={cn(
+                  "h-9 rounded-md border border-dashed bg-background/60",
+                  running && "border-primary/35 ring-1 ring-primary/15",
+                )}
+              />
+              <div className="h-9 rounded-md border bg-background/80" />
+            </div>
+            <div className="mt-4 flex items-center gap-2">
+              <span
+                className={cn(
+                  "inline-flex h-8 items-center rounded-md bg-primary px-3 text-[11px] font-medium text-primary-foreground shadow-sm",
+                  running && "ring-2 ring-primary/30",
+                )}
+              >
+                Confirm booking
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                {running ? "Pointer follows scripted path" : "Idle"}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-xl"
+            aria-hidden
+          >
+            <div
+              className={cn(
+                "absolute left-0 top-0 h-7 w-7",
+                running ? "browser-demo-cursor-motion" : "",
+              )}
+              style={
+                running
+                  ? undefined
+                  : { transform: "translate(calc(42% - 0px), calc(58% - 0px))" }
+              }
+            >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              className="overflow-visible text-foreground drop-shadow-[0_1px_3px_rgba(0,0,0,0.45)]"
+              fill="none"
+              aria-hidden
+            >
+              <path
+                d="M5.5 3.5L19.5 14.25H11.25L8.25 21.5L5.5 3.5Z"
+                fill="currentColor"
+                stroke="var(--background)"
+                strokeWidth="1.15"
+                strokeLinejoin="round"
+              />
+            </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 ```
 
@@ -2396,6 +4688,250 @@ export function ContactsTable() {
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: components/dashboard/CreateCustomerDialog.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+const fieldClass =
+  "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
+
+function getConvexErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message: unknown }).message;
+    if (typeof msg === "string") return msg;
+  }
+  return "Could not create customer.";
+}
+
+type CreateCustomerDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export function CreateCustomerDialog({
+  open,
+  onOpenChange,
+}: CreateCustomerDialogProps) {
+  const formId = useId();
+  const create = useMutation(api.customers.create);
+
+  const [name, setName] = useState("");
+  const [domain, setDomain] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [status, setStatus] = useState("prospect");
+  const [planTier, setPlanTier] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (!open) {
+      setName("");
+      setDomain("");
+      setIndustry("");
+      setStatus("prospect");
+      setPlanTier("");
+      setNotes("");
+      setError(null);
+      setSubmitting(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const n = name.trim();
+    if (!n) {
+      setError("Name is required.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await create({
+        name: n,
+        ...(domain.trim() ? { domain: domain.trim() } : {}),
+        ...(industry.trim() ? { industry: industry.trim() } : {}),
+        status: status.trim() || "prospect",
+        ...(planTier.trim() ? { planTier: planTier.trim() } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setError(getConvexErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Close dialog"
+        className="absolute inset-0 bg-background/70 backdrop-blur-[2px] transition-opacity"
+        onClick={() => onOpenChange(false)}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${formId}-title`}
+        className="relative z-10 max-h-[min(90vh,720px)] w-full max-w-md overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-lg"
+      >
+        <h2
+          id={`${formId}-title`}
+          className="text-base font-semibold tracking-tight text-foreground"
+        >
+          New customer
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Add a company or account your workers engage with.
+        </p>
+
+        <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-name`}>
+              Name <span className="text-destructive">*</span>
+            </label>
+            <input
+              id={`${formId}-name`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              placeholder="Acme Health"
+              disabled={submitting}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-domain`}>
+              Domain
+            </label>
+            <input
+              id={`${formId}-domain`}
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              placeholder="acme.com"
+              disabled={submitting}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-industry`}>
+              Industry
+            </label>
+            <input
+              id={`${formId}-industry`}
+              value={industry}
+              onChange={(e) => setIndustry(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              placeholder="Home health"
+              disabled={submitting}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-status`}>
+              Status
+            </label>
+            <select
+              id={`${formId}-status`}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              disabled={submitting}
+            >
+              <option value="prospect">Prospect</option>
+              <option value="active">Active</option>
+              <option value="churned">Churned</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-plan`}>
+              Plan tier
+            </label>
+            <input
+              id={`${formId}-plan`}
+              value={planTier}
+              onChange={(e) => setPlanTier(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              placeholder="Enterprise"
+              disabled={submitting}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-foreground" htmlFor={`${formId}-notes`}>
+              Notes
+            </label>
+            <textarea
+              id={`${formId}-notes`}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={4}
+              className={cn(fieldClass, "min-h-[96px] resize-y")}
+              placeholder="Context for your team"
+              disabled={submitting}
+            />
+          </div>
+
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={submitting}
+              className={cn(buttonVariants({ variant: "outline" }))}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </button>
+            <button type="submit" disabled={submitting} className={cn(buttonVariants())}>
+              {submitting ? "Saving…" : "Create"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: components/dashboard/CreateWorkerDialog.tsx
 ````````````````````````````````````````````````````````````````````````
 
@@ -2758,6 +5294,955 @@ export function CreateWorkerDialog({
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: components/dashboard/CustomerDetailPage.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import Link from "next/link";
+import { useEffect, useId, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+
+import { buttonVariants } from "@/components/ui/button";
+import {
+  DashboardEmptyState,
+  DetailLoadingSkeleton,
+  dashSurface,
+} from "@/components/dashboard/dashboard-states";
+import { cn } from "@/lib/utils";
+
+const fieldClass =
+  "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30";
+
+const notesFieldClass = cn(
+  "w-full min-h-[120px] resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow]",
+  "placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30",
+  "disabled:cursor-not-allowed disabled:opacity-50",
+);
+
+type Props = { customerId: string };
+
+const TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "contacts", label: "Contacts" },
+  { id: "activity", label: "Activity" },
+  { id: "settings", label: "Settings" },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+
+function formatWhen(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ts));
+}
+
+function statusPill(status: string) {
+  const s = status.toLowerCase().trim();
+  const base =
+    "inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize leading-tight";
+
+  if (s === "active") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  if (s === "churned") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-amber-500/15 text-amber-900 dark:text-amber-200",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  if (s === "archived") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-muted text-muted-foreground ring-1 ring-border/60",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  return (
+    <span
+      className={cn(
+        base,
+        "bg-sky-500/15 text-sky-900 dark:text-sky-200",
+      )}
+    >
+      {status}
+    </span>
+  );
+}
+
+function planTierBadge(tier: string | undefined) {
+  if (!tier?.trim()) return null;
+  return (
+    <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-foreground">
+      {tier}
+    </span>
+  );
+}
+
+function activityKindLabel(
+  kind: "call" | "capture" | "exception",
+): "Call" | "Data captured" | "Exception" {
+  if (kind === "call") return "Call";
+  if (kind === "capture") return "Data captured";
+  return "Exception";
+}
+
+function activityBodyText(
+  item:
+    | {
+        kind: "call";
+        direction: string;
+        fromNumber: string;
+        toNumber: string;
+        disposition: string;
+        summary: string | null;
+      }
+    | { kind: "capture"; captureKind: string; label: string | null }
+    | {
+        kind: "exception";
+        title: string;
+        severity: string;
+        status: string;
+    },
+): string {
+  if (item.kind === "call") {
+    const parts = [
+      `${item.direction} call`,
+      `${item.fromNumber} → ${item.toNumber}`,
+      item.disposition,
+    ];
+    if (item.summary?.trim()) {
+      parts.push(item.summary.trim());
+    }
+    return parts.join(" · ");
+  }
+  if (item.kind === "capture") {
+    return [item.label?.trim() || null, item.captureKind].filter(Boolean).join(" · ");
+  }
+  return `${item.title} · ${item.severity} · ${item.status}`;
+}
+
+export function CustomerDetailPage({ customerId }: Props) {
+  const baseId = useId();
+  const [tab, setTab] = useState<TabId>("overview");
+  const data = useQuery(
+    api.customers.detail,
+    customerId ? { customerId: customerId as Id<"customers"> } : "skip",
+  );
+
+  const update = useMutation(api.customers.update);
+  const archive = useMutation(api.customers.archive);
+
+  const [overviewNotesDraft, setOverviewNotesDraft] = useState("");
+  const [overviewSaving, setOverviewSaving] = useState(false);
+
+  const [name, setName] = useState("");
+  const [domain, setDomain] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [status, setStatus] = useState("");
+  const [planTier, setPlanTier] = useState("");
+  const [notes, setNotes] = useState("");
+  const [externalId, setExternalId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+
+  useEffect(() => {
+    if (!data?.customer) return;
+    const c = data.customer;
+    setName(c.name);
+    setDomain(c.domain ?? "");
+    setIndustry(c.industry ?? "");
+    setStatus(c.status);
+    setPlanTier(c.planTier ?? "");
+    setNotes(c.notes ?? "");
+    setExternalId(c.externalId ?? "");
+    setOverviewNotesDraft(c.notes ?? "");
+  }, [customerId, data?.customer?._id, data?.customer?.updatedAt]);
+
+  const overviewNotesSaved = data?.customer?.notes ?? "";
+  const overviewDirty =
+    overviewNotesDraft !== (overviewNotesSaved ?? "");
+
+  const isArchived =
+    (data?.customer?.status ?? "").toLowerCase().trim() === "archived";
+
+  if (data === undefined) {
+    return <DetailLoadingSkeleton />;
+  }
+
+  if (data === null) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <Link
+          href="/dashboard/customers"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+        >
+          ← Customers
+        </Link>
+        <DashboardEmptyState
+          title="Customer not found"
+          description="This record may have been removed or the link is invalid."
+        />
+      </div>
+    );
+  }
+
+  const { customer, stats, contacts, activity } = data;
+  const cid = customer._id;
+
+  const statCards: {
+    label: string;
+    value: number;
+    danger?: boolean;
+  }[] = [
+    { label: "Contacts", value: stats.contactCount },
+    { label: "Calls", value: stats.callCount },
+    { label: "Captured records", value: stats.capturedCount },
+    {
+      label: "Open exceptions",
+      value: stats.openExceptions,
+      danger: stats.openExceptions > 0,
+    },
+  ];
+
+  async function saveOverviewNotes() {
+    setOverviewSaving(true);
+    try {
+      await update({
+        customerId: cid,
+        notes: overviewNotesDraft.trim() || undefined,
+      });
+    } finally {
+      setOverviewSaving(false);
+    }
+  }
+
+  function discardOverviewNotes() {
+    setOverviewNotesDraft(customer.notes ?? "");
+  }
+
+  async function saveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await update({
+        customerId: cid,
+        name: name.trim(),
+        domain: domain.trim() || undefined,
+        industry: industry.trim() || undefined,
+        status: status.trim() || "prospect",
+        planTier: planTier.trim() || undefined,
+        notes: notes.trim() || undefined,
+        externalId: externalId.trim() || undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function doArchive() {
+    if (!confirm("Archive this customer? Linked records stay in place; you can set status back in Settings if needed.")) {
+      return;
+    }
+    setArchiving(true);
+    try {
+      await archive({ customerId: cid });
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  const subtitleParts = [customer.industry, customer.domain].filter(
+    (x): x is string => Boolean(x && String(x).trim()),
+  );
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5 motion-safe:transition-opacity motion-safe:duration-200">
+      <Link
+        href="/dashboard/customers"
+        className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+      >
+        ← Customers
+      </Link>
+
+      <header className="flex flex-col gap-4 border-b border-border/60 pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
+              {customer.name}
+            </h1>
+            {statusPill(customer.status)}
+            {planTierBadge(customer.planTier)}
+          </div>
+          {subtitleParts.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {subtitleParts.join(" · ")}
+            </p>
+          ) : null}
+        </div>
+        {!isArchived ? (
+          <button
+            type="button"
+            disabled={archiving}
+            className={cn(buttonVariants({ variant: "outline" }), "shrink-0")}
+            onClick={() => void doArchive()}
+          >
+            {archiving ? "Archiving…" : "Archive"}
+          </button>
+        ) : null}
+      </header>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {statCards.map((card) => (
+          <div
+            key={card.label}
+            className={cn(
+              "rounded-lg border border-border/60 bg-card px-4 py-3 shadow-xs",
+              dashSurface,
+            )}
+          >
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              {card.label}
+            </p>
+            <p
+              className={cn(
+                "mt-1 tabular-nums text-2xl font-semibold text-foreground",
+                card.danger && "text-destructive",
+              )}
+            >
+              {card.value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Customer sections"
+        className="flex flex-wrap gap-1 border-b border-border/60"
+      >
+        {TABS.map((t) => {
+          const selected = tab === t.id;
+          const count =
+            t.id === "contacts"
+              ? contacts.length
+              : t.id === "activity"
+                ? stats.activityTotalCount
+                : null;
+          const label =
+            count != null ? `${t.label} (${count})` : t.label;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setTab(t.id)}
+              className={cn(
+                "relative -mb-px border-b-2 px-3 py-2 text-[13px] font-medium transition-colors duration-200",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                selected
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "overview" ? (
+        <div className="grid gap-6 lg:grid-cols-5">
+          <div className="space-y-3 lg:col-span-3">
+            <h2 className="text-sm font-medium text-foreground">Notes</h2>
+            <textarea
+              id={`${baseId}-overview-notes`}
+              value={overviewNotesDraft}
+              onChange={(e) => setOverviewNotesDraft(e.target.value)}
+              className={notesFieldClass}
+              placeholder="Context for your team — strategy, escalation history, buying signals…"
+              disabled={overviewSaving}
+              aria-label="Customer notes"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!overviewDirty || overviewSaving}
+                className={cn(buttonVariants())}
+                onClick={() => void saveOverviewNotes()}
+              >
+                {overviewSaving ? "Saving…" : "Save notes"}
+              </button>
+              <button
+                type="button"
+                disabled={!overviewDirty || overviewSaving}
+                className={cn(buttonVariants({ variant: "outline" }))}
+                onClick={discardOverviewNotes}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+          <div
+            className={cn(
+              "rounded-xl border border-border/60 bg-muted/15 p-4 lg:col-span-2",
+              dashSurface,
+            )}
+          >
+            <h2 className="text-sm font-medium text-foreground">Details</h2>
+            <dl className="mt-3 grid gap-3 text-sm">
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Domain
+                </dt>
+                <dd className="mt-0.5 break-all text-foreground">
+                  {customer.domain?.trim() ? customer.domain : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Industry
+                </dt>
+                <dd className="mt-0.5 text-foreground">
+                  {customer.industry?.trim() ? customer.industry : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Plan tier
+                </dt>
+                <dd className="mt-0.5 text-foreground">
+                  {customer.planTier?.trim() ? customer.planTier : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  External ID
+                </dt>
+                <dd className="mt-0.5 break-all font-mono text-xs text-foreground">
+                  {customer.externalId?.trim() ? customer.externalId : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Created
+                </dt>
+                <dd className="mt-0.5 tabular-nums text-foreground">
+                  {formatWhen(customer.createdAt)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Updated
+                </dt>
+                <dd className="mt-0.5 tabular-nums text-foreground">
+                  {formatWhen(customer.updatedAt)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "contacts" ? (
+        contacts.length === 0 ? (
+          <DashboardEmptyState
+            className="py-8"
+            title="No linked contacts"
+            description="Link contacts to this customer from Convex or future contact tools."
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border/60">
+            <table className="w-full min-w-[640px] border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-border/60 bg-muted/30">
+                  <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+                    Name
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+                    Title
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+                    Email
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+                    Phone
+                  </th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+                    Lead stage
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {contacts.map((c) => (
+                  <tr
+                    key={c._id}
+                    className="border-b border-border/40 last:border-b-0"
+                  >
+                    <td className="px-4 py-3">
+                      <Link
+                        href={`/dashboard/contacts/${c._id}`}
+                        className="font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {c.displayName}
+                      </Link>
+                    </td>
+                    <td className="max-w-[160px] truncate px-4 py-3 text-muted-foreground">
+                      {c.jobTitle?.trim() || "—"}
+                    </td>
+                    <td className="max-w-[200px] truncate px-4 py-3 text-muted-foreground">
+                      {c.email?.trim() ? (
+                        <a
+                          href={`mailto:${c.email}`}
+                          className="text-foreground underline-offset-4 hover:text-primary hover:underline"
+                          title={c.email}
+                        >
+                          {c.email}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      {c.phone?.trim() ? (
+                        <a
+                          href={`tel:${c.phone.replace(/\s+/g, "")}`}
+                          className="text-foreground underline-offset-4 hover:text-primary hover:underline"
+                        >
+                          {c.phone}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 capitalize text-muted-foreground">
+                      {c.leadStage?.trim() || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : null}
+
+      {tab === "activity" ? (
+        activity.length === 0 ? (
+          <DashboardEmptyState
+            className="py-8"
+            title="No activity yet"
+            description="Calls, captured data, and exceptions linked to this customer will show here."
+          />
+        ) : (
+          <ul className="space-y-2">
+            {activity.map((item) => {
+              const kind = activityKindLabel(item.kind);
+              const body = activityBodyText(item);
+              const worker = item.workerName?.trim() || null;
+              return (
+                <li
+                  key={`${item.kind}-${item.id}`}
+                  className="rounded-lg border border-border/50 bg-card px-4 py-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-medium text-foreground">{kind}</span>
+                    <span className="tabular-nums text-xs text-muted-foreground">
+                      {formatWhen(item.at)}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 leading-relaxed text-muted-foreground">
+                    {body}
+                  </p>
+                  {worker ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Worker · {worker}
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )
+      ) : null}
+
+      {tab === "settings" ? (
+        <form
+          onSubmit={saveSettings}
+          className="max-w-xl space-y-4 rounded-xl border border-border/60 bg-card p-5"
+        >
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-name`}>
+              Name
+            </label>
+            <input
+              id={`${baseId}-name`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-domain`}>
+              Domain
+            </label>
+            <input
+              id={`${baseId}-domain`}
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-industry`}>
+              Industry
+            </label>
+            <input
+              id={`${baseId}-industry`}
+              value={industry}
+              onChange={(e) => setIndustry(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-status`}>
+              Status
+            </label>
+            <select
+              id={`${baseId}-status`}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+            >
+              <option value="prospect">Prospect</option>
+              <option value="active">Active</option>
+              <option value="churned">Churned</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-plan`}>
+              Plan tier
+            </label>
+            <input
+              id={`${baseId}-plan`}
+              value={planTier}
+              onChange={(e) => setPlanTier(e.target.value)}
+              className={cn(fieldClass, "h-9")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-ext`}>
+              External ID
+            </label>
+            <input
+              id={`${baseId}-ext`}
+              value={externalId}
+              onChange={(e) => setExternalId(e.target.value)}
+              className={cn(fieldClass, "h-9 font-mono text-xs")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor={`${baseId}-notes`}>
+              Notes
+            </label>
+            <textarea
+              id={`${baseId}-notes`}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={4}
+              className={cn(fieldClass, "min-h-[96px] resize-y")}
+            />
+          </div>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button type="submit" disabled={saving} className={cn(buttonVariants())}>
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/dashboard/CustomersPageContent.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+
+import { buttonVariants } from "@/components/ui/button";
+import {
+  DashboardEmptyState,
+  DashboardTableSkeleton,
+  dashRow,
+} from "@/components/dashboard/dashboard-states";
+import { CreateCustomerDialog } from "@/components/dashboard/CreateCustomerDialog";
+import { cn } from "@/lib/utils";
+
+function formatWhen(ts: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(ts));
+}
+
+const empty = () => <span className="text-muted-foreground">—</span>;
+
+function statusPill(status: string) {
+  const s = status.toLowerCase().trim();
+  const base =
+    "inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize leading-tight";
+
+  if (s === "active") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  if (s === "churned") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-amber-500/15 text-amber-900 dark:text-amber-200",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  if (s === "archived") {
+    return (
+      <span
+        className={cn(
+          base,
+          "bg-muted text-muted-foreground ring-1 ring-border/60",
+        )}
+      >
+        {status}
+      </span>
+    );
+  }
+  /* prospect and default */
+  return (
+    <span
+      className={cn(
+        base,
+        "bg-sky-500/15 text-sky-900 dark:text-sky-200",
+      )}
+    >
+      {status}
+    </span>
+  );
+}
+
+export type CustomersTableProps = {
+  onRequestNewCustomer?: () => void;
+};
+
+export function CustomersTable({ onRequestNewCustomer }: CustomersTableProps) {
+  const router = useRouter();
+  const rows = useQuery(api.customers.listForTable, {});
+
+  if (rows === undefined) {
+    return <DashboardTableSkeleton rows={8} />;
+  }
+
+  if (rows.length === 0) {
+    return (
+      <DashboardEmptyState
+        title="No customers yet"
+        description="Create a customer to roll up activity from contacts, call logs, captured data, and exceptions."
+        action={
+          onRequestNewCustomer ? (
+            <button
+              type="button"
+              className={cn(buttonVariants(), "inline-flex")}
+              onClick={onRequestNewCustomer}
+            >
+              Create your first customer
+            </button>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-lg border border-border/60 motion-safe:transition-shadow motion-safe:duration-200">
+      <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
+        <thead>
+          <tr className="border-b border-border/60 bg-muted/30">
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Name
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Status
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Industry
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Plan
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Contacts
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Calls
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Open exceptions
+            </th>
+            <th className="whitespace-nowrap px-4 py-3 font-medium text-muted-foreground">
+              Last activity
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row._id}
+              role="link"
+              tabIndex={0}
+              aria-label={`Open ${row.name}`}
+              className={cn(
+                "cursor-pointer border-b border-border/40 last:border-b-0",
+                dashRow,
+                "hover:bg-muted/25 focus-visible:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+              )}
+              onClick={() => router.push(`/dashboard/customers/${row._id}`)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  router.push(`/dashboard/customers/${row._id}`);
+                }
+              }}
+            >
+              <td className="max-w-[240px] px-4 py-3">
+                <div className="font-medium text-foreground">{row.name}</div>
+                {row.domain ? (
+                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {row.domain}
+                  </div>
+                ) : null}
+              </td>
+              <td className="whitespace-nowrap px-4 py-3 align-middle">
+                {statusPill(row.status)}
+              </td>
+              <td className="max-w-[160px] truncate px-4 py-3 text-muted-foreground">
+                {row.industry ?? empty()}
+              </td>
+              <td className="max-w-[120px] truncate px-4 py-3 text-muted-foreground">
+                {row.planTier ?? empty()}
+              </td>
+              <td className="tabular-nums px-4 py-3 text-muted-foreground">
+                {row.contactCount}
+              </td>
+              <td className="tabular-nums px-4 py-3 text-muted-foreground">
+                {row.callCount}
+              </td>
+              <td className="tabular-nums px-4 py-3">
+                {row.openExceptions > 0 ? (
+                  <span className="font-medium text-destructive tabular-nums">
+                    {row.openExceptions}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">0</span>
+                )}
+              </td>
+              <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                {row.lastActivityAt != null
+                  ? formatWhen(row.lastActivityAt)
+                  : empty()}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Header (“Customers”), New customer control, table, and create dialog. */
+export function CustomersPageContent() {
+  const [createOpen, setCreateOpen] = useState(false);
+
+  return (
+    <>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-0.5">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground md:text-xl">
+            Customers
+          </h1>
+          <p className="max-w-xl text-sm leading-snug text-muted-foreground">
+            Roll up activity from contacts, calls, captured data, and exceptions
+            for each account you work.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={cn(buttonVariants(), "shrink-0")}
+          onClick={() => setCreateOpen(true)}
+        >
+          New customer
+        </button>
+      </div>
+
+      <CustomersTable onRequestNewCustomer={() => setCreateOpen(true)} />
+
+      <CreateCustomerDialog open={createOpen} onOpenChange={setCreateOpen} />
+    </>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: components/dashboard/dashboard-states.tsx
 ````````````````````````````````````````````````````````````````````````
 
@@ -2790,7 +6275,7 @@ export function DashboardEmptyState({
   return (
     <div
       className={cn(
-        "rounded-lg border border-dashed border-border/70 bg-muted/10 px-5 py-9 text-center",
+        "rounded-xl border border-dashed border-border/80 bg-gradient-to-b from-muted/20 via-muted/5 to-transparent px-5 py-10 text-center shadow-xs",
         dashSurface,
         className,
       )}
@@ -2798,7 +6283,7 @@ export function DashboardEmptyState({
       <p className="text-[15px] font-semibold tracking-tight text-foreground">
         {title}
       </p>
-      <p className="mx-auto mt-1.5 max-w-md text-sm leading-snug text-muted-foreground">
+      <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
         {description}
       </p>
       {action ? (
@@ -2810,7 +6295,13 @@ export function DashboardEmptyState({
 
 export function DetailLoadingSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl space-y-3">
+    <div
+      className="mx-auto max-w-3xl space-y-3"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading"
+    >
+      <span className="sr-only">Loading…</span>
       <div className="h-7 w-28 animate-pulse rounded-md bg-muted/50" />
       <div className="h-9 max-w-sm animate-pulse rounded-md bg-muted/45" />
       <div className="h-px w-full bg-border/40" />
@@ -2830,7 +6321,13 @@ export function DashboardTableSkeleton({
   showHeaderBar = true,
 }: DashboardTableSkeletonProps) {
   return (
-    <div className="overflow-hidden rounded-lg border border-border/60">
+    <div
+      className="overflow-hidden rounded-lg border border-border/60 shadow-xs"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading table"
+    >
+      <span className="sr-only">Loading table…</span>
       {showHeaderBar ? (
         <div className="h-10 animate-pulse bg-muted/30" />
       ) : null}
@@ -3337,23 +6834,28 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
   Contact,
+  FolderKanban,
   LayoutDashboard,
   Settings,
   Users,
 } from "lucide-react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "dashboard-sidebar-collapsed";
 
 const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard/crm", label: "CRM", icon: FolderKanban },
   { href: "/dashboard/workers", label: "Workers", icon: Users },
   { href: "/dashboard/tasks", label: "Tasks", icon: CheckSquare },
+  { href: "/dashboard/customers", label: "Customers", icon: Building2 },
   { href: "/dashboard/contacts", label: "Contacts", icon: Contact },
   { href: "/dashboard/exceptions", label: "Exceptions", icon: AlertTriangle },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
@@ -3361,6 +6863,18 @@ const nav = [
 
 function navItemActive(pathname: string, href: string) {
   if (href === "/dashboard") return pathname === "/dashboard";
+  if (href === "/dashboard/tasks") {
+    return pathname === "/dashboard/tasks";
+  }
+  if (href === "/dashboard/customers") {
+    return (
+      pathname === "/dashboard/customers" ||
+      pathname.startsWith("/dashboard/customers/")
+    );
+  }
+  if (href === "/dashboard/crm") {
+    return pathname === "/dashboard/crm" || pathname.startsWith("/dashboard/crm/");
+  }
   if (href === "/dashboard/workers") {
     return (
       pathname === "/dashboard/workers" ||
@@ -3405,7 +6919,7 @@ export function DashboardSidebar() {
     <aside
       className={cn(
         "flex h-screen shrink-0 flex-col border-r border-border/40 transition-[width] duration-200 ease-out",
-        "bg-muted/25 text-foreground dark:bg-muted/10",
+        "bg-muted/[0.22] text-foreground backdrop-blur-[2px] dark:bg-muted/12",
         collapsed ? "w-14" : "w-[13.5rem]",
       )}
     >
@@ -3504,6 +7018,14 @@ export function DashboardSidebar() {
           );
         })}
       </nav>
+      <div
+        className={cn(
+          "mt-auto shrink-0 border-t border-border/35 p-2",
+          collapsed ? "flex justify-center" : "",
+        )}
+      >
+        <ThemeToggle layout={collapsed ? "vertical" : "horizontal"} />
+      </div>
     </aside>
   );
 }
@@ -3628,6 +7150,8 @@ export function DashboardSummary() {
 "use client";
 
 import { useEffect, useRef } from "react";
+
+import { useTheme } from "@/components/theme-provider";
 import { Toaster, toast } from "sonner";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -3749,11 +7273,19 @@ function useDashboardToastSubscriptions() {
 
 export function DashboardToastHost() {
   useDashboardToastSubscriptions();
+  const { resolvedTheme, mounted } = useTheme();
+
+  const toasterTheme =
+    mounted && resolvedTheme === "dark"
+      ? "dark"
+      : mounted && resolvedTheme === "light"
+        ? "light"
+        : "system";
 
   return (
     <Toaster
       position="bottom-right"
-      theme="system"
+      theme={toasterTheme}
       richColors
       closeButton
       offset={16}
@@ -4286,6 +7818,10 @@ import {
   DashboardEmptyState,
   DetailLoadingSkeleton,
 } from "@/components/dashboard/dashboard-states";
+import {
+  BrowserChromeWithAnimatedCursor,
+  BrowserRunCrmPreview,
+} from "@/components/dashboard/browser-run-demo-viewport";
 import { cn } from "@/lib/utils";
 
 function ReasoningBlock({
@@ -4318,6 +7854,10 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
   const task = useQuery(
     api.tasks.get,
     taskId ? { id: taskId as Id<"tasks"> } : "skip",
+  );
+  const expansion = useQuery(
+    api.tasks.expansionData,
+    taskId ? { taskId: taskId as Id<"tasks"> } : "skip",
   );
 
   if (session === undefined || task === undefined) {
@@ -4360,6 +7900,14 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
     session.screenshotUrl?.trim() ||
     null;
 
+  /** Scripted demos use picsum or `browser_simulation`; live runs use real runner screenshots. */
+  const usesDemoPlaceholderViewport =
+    task.triggerSource === "browser_simulation" ||
+    Boolean(
+      frame &&
+        (frame.includes("picsum.photos") || frame.includes("picsum.")),
+    );
+
   const running =
     session.phase !== "completed" &&
     session.phase !== "failed" &&
@@ -4370,6 +7918,25 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-10">
+      {usesDemoPlaceholderViewport ? (
+        <div
+          role="note"
+          className="rounded-lg border border-primary/25 bg-primary/[0.06] px-4 py-3 text-sm text-foreground"
+        >
+          <p className="font-medium text-foreground">Product demo mode</p>
+          <p className="mt-1 text-muted-foreground leading-relaxed">
+            The main panel is a live CRM-style view fed by this task (streaming fields
+            now, structured captures when the run finishes). On the right, a stylized
+            portal with a moving pointer is{" "}
+            <strong className="font-medium text-foreground">CSS-only</strong> motion,
+            not a recording API. With{" "}
+            <span className="font-mono text-foreground/90">BROWSER_USE_RUNNER_URL</span>{" "}
+            configured, this page instead shows{" "}
+            <strong className="font-medium text-foreground">real Playwright</strong>{" "}
+            screenshots from your runner.
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={`/dashboard/workers/${task.workerId}`}
@@ -4422,65 +7989,124 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
       </header>
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <div className="space-y-4 lg:col-span-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Screenshot (per step)
-          </p>
-          <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
-            {frame ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={frame}
-                alt="Latest Browser Use viewport"
-                className="aspect-video w-full bg-background object-contain"
-                width={880}
-                height={520}
+        {usesDemoPlaceholderViewport ? (
+          <>
+            <div className="space-y-4 lg:col-span-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                CRM preview (live fields + captures)
+              </p>
+              <BrowserRunCrmPreview
+                captured={expansion?.captured}
+                session={session}
+                task={task}
+                running={running}
+                loading={expansion === undefined}
               />
-            ) : (
-              <div className="flex aspect-video items-center justify-center px-4 text-center text-sm text-muted-foreground">
-                {running
-                  ? "Waiting for the first screenshot from the runner…"
-                  : "No screenshot for this run."}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Agent reasoning
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ReasoningBlock label="Thinking" text={session.agentThinking} />
-              <ReasoningBlock
-                label="Previous step"
-                text={session.agentEvalPreviousGoal}
-              />
-              <ReasoningBlock label="Memory" text={session.agentMemory} />
-              <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
             </div>
-          </div>
-        </div>
+            <div className="space-y-4 lg:col-span-2">
+              <BrowserChromeWithAnimatedCursor
+                session={session}
+                running={running}
+              />
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Planned actions
+                </p>
+                <pre className="mt-2 max-h-[140px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.interactionSummary?.trim() ||
+                    "Model actions (click, input_text, etc.) appear here each step."}
+                </pre>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Activity log
+                </p>
+                <pre className="mt-2 max-h-[160px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.log || "—"}
+                </pre>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="space-y-4 lg:col-span-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Screenshot (per step)
+              </p>
+              <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
+                {frame ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={frame}
+                    alt="Latest Browser Use viewport"
+                    className="aspect-video w-full bg-background object-contain"
+                    width={880}
+                    height={520}
+                  />
+                ) : (
+                  <div className="flex aspect-video items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                    {running
+                      ? "Waiting for the first screenshot from the runner…"
+                      : "No screenshot for this run."}
+                  </div>
+                )}
+              </div>
 
-        <div className="space-y-4 lg:col-span-2">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Planned actions
-            </p>
-            <pre className="mt-2 max-h-[220px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {session.interactionSummary?.trim() ||
-                "Model actions (click, input_text, etc.) appear here each step."}
-            </pre>
-          </div>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Activity log
-            </p>
-            <pre className="mt-2 max-h-[280px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {session.log || "—"}
-            </pre>
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Agent reasoning
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <ReasoningBlock label="Thinking" text={session.agentThinking} />
+                  <ReasoningBlock
+                    label="Previous step"
+                    text={session.agentEvalPreviousGoal}
+                  />
+                  <ReasoningBlock label="Memory" text={session.agentMemory} />
+                  <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 lg:col-span-2">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Planned actions
+                </p>
+                <pre className="mt-2 max-h-[220px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.interactionSummary?.trim() ||
+                    "Model actions (click, input_text, etc.) appear here each step."}
+                </pre>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Activity log
+                </p>
+                <pre className="mt-2 max-h-[280px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.log || "—"}
+                </pre>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {usesDemoPlaceholderViewport ? (
+        <div className="space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Agent reasoning
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <ReasoningBlock label="Thinking" text={session.agentThinking} />
+            <ReasoningBlock
+              label="Previous step"
+              text={session.agentEvalPreviousGoal}
+            />
+            <ReasoningBlock label="Memory" text={session.agentMemory} />
+            <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
           </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -4741,8 +8367,16 @@ export function SettingsWebhookForm() {
       <div>
         <h2 className="text-sm font-semibold text-foreground">Outbound webhook</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          We&apos;ll POST JSON here when tasks complete (success or failure). Auth and
-          signing come in a later phase—keep this URL private for now.
+          We&apos;ll POST JSON to this URL when tasks finish (
+          <code className="rounded bg-muted px-1 text-xs">task.completed</code> /{" "}
+          <code className="rounded bg-muted px-1 text-xs">task.failed</code>) and when a
+          new exception is opened (
+          <code className="rounded bg-muted px-1 text-xs">exception.created</code>
+          ). Configure here or on the public{" "}
+          <a href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
+            /settings
+          </a>{" "}
+          page. Signing and auth are planned—keep the URL private.
         </p>
       </div>
       <div className="space-y-1.5">
@@ -6170,7 +9804,13 @@ export function WorkersGrid({
 
   if (rows === undefined) {
     return (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading workers"
+      >
+        <span className="sr-only">Loading workers…</span>
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
@@ -6437,22 +10077,155 @@ export function WorkersPageShell() {
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: components/demo/DemoCrmJourneyStrip.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import Link from "next/link";
+import { ArrowRight, Database, Headset, Share2 } from "lucide-react";
+
+const steps = [
+  {
+    title: "You talk",
+    body: "Answer the call. The virtual worker follows the script you configured—intake, verification, survey, or custom.",
+    Icon: Headset,
+  },
+  {
+    title: "We extract",
+    body: "When the call ends, we finalize the task: transcript and tool results become structured rows in Convex, tied to your phone number.",
+    Icon: Database,
+  },
+  {
+    title: "It hits your CRM",
+    body: "Open CRM or Contacts—after hang-up you’ll see a record for this number plus captures (summary fields appear once extraction finishes).",
+    Icon: Share2,
+  },
+] as const;
+
+export function DemoCrmJourneyStrip() {
+  return (
+    <div
+      className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-5 sm:px-6"
+      aria-label="How the demo maps conversation to CRM"
+    >
+      <p className="text-center text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">
+        How this demo maps to your CRM
+      </p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-start sm:gap-2">
+        {steps.map(({ title, body, Icon }, i) => (
+          <div key={title} className="contents sm:contents">
+            <div className="flex gap-3 rounded-xl border border-border/50 bg-card/80 p-4 shadow-sm">
+              <div
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary"
+                aria-hidden
+              >
+                <Icon className="size-5" strokeWidth={1.6} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">{title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {body}
+                </p>
+              </div>
+            </div>
+            {i < steps.length - 1 ? (
+              <div
+                className="hidden shrink-0 self-center justify-center sm:flex"
+                aria-hidden
+              >
+                <ArrowRight className="size-5 text-muted-foreground/50" />
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <p className="mt-5 text-center text-xs text-muted-foreground">
+        See the same data in your{" "}
+        <Link
+          href="/crm"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          live CRM view
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: components/demo/DemoLiveCallDashboard.tsx
 ````````````````````````````````````````````````````````````````````````
 
 ```
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { Mic, PhoneIncoming, Radio } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
 
 import { CapturedStructuredSection } from "@/components/dashboard/CapturedDataDisplay";
+import { DemoCrmJourneyStrip } from "@/components/demo/DemoCrmJourneyStrip";
 import { buttonVariants } from "@/components/ui/button";
 import { statusBadgeClassName } from "@/lib/status-badge";
 import { cn } from "@/lib/utils";
+
+/** Flatten capture payload for a CRM-style preview (shallow + one nested level). */
+function crmPreviewRows(
+  payload: unknown,
+  maxRows = 14,
+): { field: string; value: string }[] {
+  if (payload === null || payload === undefined) {
+    return [];
+  }
+  if (typeof payload !== "object" || Array.isArray(payload)) {
+    return [{ field: "value", value: JSON.stringify(payload) }];
+  }
+  const rows: { field: string; value: string }[] = [];
+  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+    if (rows.length >= maxRows) break;
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+      for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) {
+        if (rows.length >= maxRows) break;
+        rows.push({
+          field: `${k}.${k2}`,
+          value:
+            v2 !== null && typeof v2 === "object"
+              ? JSON.stringify(v2)
+              : String(v2 ?? ""),
+        });
+      }
+    } else {
+      rows.push({
+        field: k,
+        value:
+          v !== null && typeof v === "object"
+            ? JSON.stringify(v)
+            : String(v ?? ""),
+      });
+    }
+  }
+  return rows;
+}
+
+/** Prefer Claude `structuredFields` when present so CRM preview matches extraction. */
+function captureCrmPreviewRows(
+  row: Doc<"capturedData">,
+  maxRows = 14,
+): { field: string; value: string }[] {
+  const sf = row.structuredFields;
+  if (sf && Object.keys(sf).length > 0) {
+    return Object.entries(sf)
+      .slice(0, maxRows)
+      .map(([field, value]) => ({ field, value }));
+  }
+  return crmPreviewRows(row.payload, maxRows);
+}
 
 type DemoLiveCallDashboardProps = {
   retellCallId: string;
@@ -6495,6 +10268,7 @@ export function DemoLiveCallDashboard({
   });
   const expansion = useQuery(api.tasks.expansionData, { taskId });
   const task = useQuery(api.tasks.get, { id: taskId });
+  const contacts = useQuery(api.contacts.listForTable, {});
 
   const sync = useAction(api.liveVoiceCallActions.syncRetellCallForLiveView);
   const hangUp = useAction(api.liveVoiceCallActions.hangUpRetellCall);
@@ -6530,6 +10304,18 @@ export function DemoLiveCallDashboard({
   const latestCaptureId = captures[0]?._id;
   const done = session?.uiPhase === "completed";
 
+  const crmContact = useMemo(() => {
+    if (!done || !visitorPhone.trim() || !contacts?.length) {
+      return null;
+    }
+    const normalized = visitorPhone.trim();
+    return (
+      contacts.find(
+        (c) => c.phone?.replace(/\s+/g, "") === normalized.replace(/\s+/g, ""),
+      ) ?? null
+    );
+  }, [contacts, done, visitorPhone]);
+
   async function onHangUp() {
     setHangUpBusy(true);
     try {
@@ -6541,6 +10327,51 @@ export function DemoLiveCallDashboard({
 
   return (
     <div className="space-y-6">
+      <DemoCrmJourneyStrip />
+
+      {done ? (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-4 py-4 text-sm dark:bg-emerald-500/[0.09]"
+        >
+          <p className="font-medium text-foreground">
+            Call finished — your CRM is updated
+          </p>
+          <p className="mt-1 text-muted-foreground leading-relaxed">
+            Actualizer creates or updates the contact for{" "}
+            <span className="font-mono text-foreground">{visitorPhone}</span>{" "}
+            when the call completes, links the call log, and attaches transcript /
+            extraction rows. Refresh{" "}
+            <Link
+              className="font-medium text-primary underline-offset-4 hover:underline"
+              href="/crm"
+            >
+              CRM
+            </Link>{" "}
+            if you don&apos;t see them immediately—structured extract may take a
+            few seconds.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              className={cn(buttonVariants({ size: "sm" }))}
+              href="/crm"
+            >
+              Open CRM
+            </Link>
+            {crmContact ? (
+              <Link
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                )}
+                href={`/dashboard/contacts/${crmContact._id}`}
+              >
+                Open contact record
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-b from-card to-muted/20 shadow-lg">
         <div className="border-b border-border/50 bg-muted/30 px-4 py-4 sm:px-6 sm:py-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -6647,16 +10478,22 @@ export function DemoLiveCallDashboard({
 
         <div className="grid gap-0 lg:grid-cols-12 lg:divide-x lg:divide-border/50">
           <div className="lg:col-span-7">
-            <div className="flex items-center gap-2 border-b border-border/40 px-4 py-3 sm:px-6">
-              <Mic className="size-4 text-primary" strokeWidth={1.75} />
-              <h3 className="text-sm font-semibold text-foreground">
-                Live transcript
-              </h3>
-              {session === undefined ? (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  Loading…
-                </span>
-              ) : null}
+            <div className="flex flex-col gap-0.5 border-b border-border/40 px-4 py-3 sm:px-6">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mic className="size-4 text-primary" strokeWidth={1.75} />
+                  <h3 className="text-sm font-semibold text-foreground">
+                    How you talk to it
+                  </h3>
+                </div>
+                {session === undefined ? (
+                  <span className="text-xs text-muted-foreground">Loading…</span>
+                ) : null}
+              </div>
+              <p className="pl-6 text-xs text-muted-foreground leading-relaxed">
+                Everything the agent hears shows up here. That same conversation
+                drives the CRM-ready fields on the right.
+              </p>
             </div>
             <div
               className={cn(
@@ -6691,38 +10528,85 @@ export function DemoLiveCallDashboard({
           </div>
 
           <div className="border-t border-border/50 lg:col-span-5 lg:border-t-0">
-            <div className="flex items-center gap-2 border-b border-border/40 px-4 py-3 sm:px-6">
-              <span className="relative flex size-2">
-                {!done && expansion !== undefined ? (
-                  <>
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/35" />
-                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-                  </>
-                ) : (
-                  <span className="relative inline-flex size-2 rounded-full bg-muted-foreground/40" />
-                )}
-              </span>
-              <h3 className="text-sm font-semibold text-foreground">
-                Captured in real time
-              </h3>
+            <div className="flex flex-col gap-0.5 border-b border-border/40 px-4 py-3 sm:px-6">
+              <div className="flex items-center gap-2">
+                <span className="relative flex size-2">
+                  {!done && expansion !== undefined ? (
+                    <>
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/35" />
+                      <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+                    </>
+                  ) : (
+                    <span className="relative inline-flex size-2 rounded-full bg-muted-foreground/40" />
+                  )}
+                </span>
+                <h3 className="text-sm font-semibold text-foreground">
+                  What appears in your CRM
+                </h3>
+              </div>
+              <p className="pl-4 text-xs text-muted-foreground leading-relaxed">
+                During the call you may see live tool rows; when the call ends we
+                finalize and link everything to your contact in CRM. Each block is
+                stored in Convex and matches what you&apos;d map to leads or custom
+                objects—or POST to your API.
+              </p>
             </div>
             <div className="max-h-[min(52vh,560px)] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
               {expansion === undefined ? (
                 <p className="text-sm text-muted-foreground">Loading captures…</p>
               ) : captures.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-primary/25 bg-primary/[0.04] px-4 py-8 text-center">
-                  <p className="text-sm font-medium text-foreground">
-                    Intel will land here
-                  </p>
-                  <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-                    As the agent confirms details, structured fields and
-                    extractions show up in this panel—watch it fill during the
-                    call.
-                  </p>
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-dashed border-primary/25 bg-primary/[0.04] px-4 py-6 text-center">
+                    <p className="text-sm font-medium text-foreground">
+                      Waiting for structured extractions
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+                      When the agent (or post-call extraction) writes fields, they
+                      show up here in real time—the same payloads your CRM
+                      integration consumes via webhook or scheduled sync.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/60 bg-card px-4 py-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Example CRM row shape
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                      Your mapper might tie{" "}
+                      <code className="rounded bg-muted px-1 text-[10px]">
+                        kind
+                      </code>{" "}
+                      +{" "}
+                      <code className="rounded bg-muted px-1 text-[10px]">
+                        payload
+                      </code>{" "}
+                      to Lead fields—e.g. name, phone, follow-up date, survey
+                      score.
+                    </p>
+                    <dl className="mt-3 grid gap-1.5 text-xs">
+                      {[
+                        ["payload.full_name", "Contact Name"],
+                        ["payload.phone_e164", "Mobile"],
+                        ["payload.callback_window", "Preferred time"],
+                        ["payload.notes", "Description"],
+                      ].map(([src, crm]) => (
+                        <div
+                          key={src}
+                          className="flex justify-between gap-2 border-b border-border/30 pb-1.5 last:border-0"
+                        >
+                          <dt className="font-mono text-[10px] text-muted-foreground">
+                            {src}
+                          </dt>
+                          <dd className="shrink-0 text-foreground">{crm}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
                 </div>
               ) : (
                 <ul className="space-y-4">
-                  {captures.map((c) => (
+                  {captures.map((c) => {
+                    const crmRows = captureCrmPreviewRows(c);
+                    return (
                     <li
                       key={c._id}
                       className={cn(
@@ -6754,12 +10638,37 @@ export function DemoLiveCallDashboard({
                       ) : null}
                       <div className="mt-2 space-y-2">
                         <CapturedStructuredSection row={c} />
+                        {crmRows.length > 0 ? (
+                          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-200/90">
+                              CRM-style preview
+                            </p>
+                            <table className="mt-2 w-full text-left text-[11px]">
+                              <tbody>
+                                {crmRows.map((row) => (
+                                  <tr
+                                    key={row.field}
+                                    className="border-t border-border/40 first:border-0"
+                                  >
+                                    <th className="max-w-[45%] py-1 pr-2 font-mono font-normal text-muted-foreground">
+                                      {row.field}
+                                    </th>
+                                    <td className="py-1 text-foreground break-all">
+                                      {row.value}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : null}
                         <pre className="max-h-36 overflow-auto rounded-lg border border-border/40 bg-muted/20 p-2 text-[11px] leading-relaxed text-muted-foreground whitespace-pre-wrap">
                           {JSON.stringify(c.payload, null, 2)}
                         </pre>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -6769,7 +10678,8 @@ export function DemoLiveCallDashboard({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          This is the same live stack your employees see in the product dashboard.
+          Same stack as the product dashboard: transcript + captured rows are
+          what you wire to CRM, data warehouse, or ticketing.
         </p>
         <button
           type="button"
@@ -6793,7 +10703,7 @@ export function DemoLiveCallDashboard({
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Calendar,
@@ -6840,6 +10750,8 @@ function previewObjectives(
 
 export function DemoMarketingPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const lastTemplateFromUrl = useRef<string | null>(null);
   const [step, setStep] = useState<Step>("pick");
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
@@ -6866,6 +10778,24 @@ export function DemoMarketingPage() {
   );
 
   const wizardRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const raw = searchParams.get("template");
+    if (!raw) {
+      lastTemplateFromUrl.current = null;
+      return;
+    }
+    const t = WORKER_TEMPLATES.find((x) => x.id === raw);
+    if (!t) return;
+    if (step === "live") return;
+    if (lastTemplateFromUrl.current === raw) return;
+    lastTemplateFromUrl.current = raw;
+    setTemplateId(raw);
+    setCustomScenario("");
+    setError(null);
+    setPhone("");
+    setStep(t.type === "browser" ? "preview" : "phone");
+  }, [searchParams, step]);
 
   useEffect(() => {
     if (step === "phone" || step === "preview" || step === "confirm") {
@@ -7069,14 +10999,17 @@ export function DemoMarketingPage() {
               See a Virtual Worker in Action.
             </h1>
             <p className="max-w-2xl text-pretty text-muted-foreground leading-relaxed sm:text-lg">
-              Pick a preset role or describe your own scenario in plain English—we
-              spin up a temporary worker and call your number. Watch the live
-              transcript and captures on screen. Voice needs Retell + Anthropic on
-              Convex and{" "}
+              You talk on the phone; the agent listens and follows your script.
+              Structured fields from the conversation appear beside the
+              transcript—those same rows are what you sync to your CRM (Salesforce,
+              HubSpot, or your own API). Voice needs Retell + Anthropic on Convex
+              and{" "}
               <code className="rounded bg-muted px-1 py-0.5 text-xs">
                 RETELL_OUTBOUND_FROM_NUMBER
               </code>
-              ; browser walkthroughs use the same page without a phone call.
+              . Browser runs use Playwright (Browser Use) against real pages—with the
+              right Convex + runner env, you get live steps and portal captures the
+              same way—no phone required.
             </p>
           </header>
 
@@ -7112,8 +11045,10 @@ export function DemoMarketingPage() {
             Live demo
           </p>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Watch the board below—call status, transcript, and structured
-            captures stream in as the agent works.
+            The strip above the board explains the story: your call → fields we
+            extract → the payloads your CRM integration receives. Left: live
+            speech as text. Right: structured captures you map to leads,
+            contacts, or tickets.
           </p>
         </div>
       )}
@@ -7331,6 +11266,20 @@ export function DemoMarketingPage() {
                       </ul>
                     </div>
                   ) : null}
+                  {template?.type === "browser" &&
+                  template.demoWalkthroughBullets &&
+                  template.demoWalkthroughBullets.length > 0 ? (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        What this Playwright run does
+                      </p>
+                      <ul className="mt-2 list-inside list-disc space-y-1.5 text-sm text-foreground leading-relaxed">
+                        {template.demoWalkthroughBullets.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   {template?.type !== "browser" && phone.trim() ? (
                     <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
                       <p className="font-medium text-foreground">Calling</p>
@@ -7339,10 +11288,27 @@ export function DemoMarketingPage() {
                   ) : null}
                   {template?.type === "browser" ? (
                     <p className="text-sm text-muted-foreground">
-                      Next you&apos;ll confirm to start a guided browser walkthrough
-                      on this device (no phone call).
+                      Next you&apos;ll confirm to start a{" "}
+                      <span className="font-medium text-foreground">
+                        real browser automation
+                      </span>{" "}
+                      run: Playwright drives the session (Browser Use), live steps and
+                      screenshots stream here—same CRM / webhook capture pattern as
+                      voice.
                     </p>
-                  ) : null}
+                  ) : (
+                    <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3 text-sm leading-relaxed">
+                      <p className="font-medium text-foreground">
+                        After the call connects
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        You&apos;ll get a two-column board: your words as transcript,
+                        and structured captures beside it. Those capture payloads are
+                        what sync to Salesforce, HubSpot, or your API—no retyping from
+                        the recording.
+                      </p>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
@@ -7373,7 +11339,7 @@ export function DemoMarketingPage() {
                     </h2>
                     <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
                       {template?.type === "browser"
-                        ? "Starting the browser demo will spin up a temporary worker and open the live walkthrough."
+                        ? "We&apos;ll create a temporary browser worker and start a live Playwright run—you&apos;ll watch the real automation on the next screen."
                         : "We&apos;ll place a test call to your number using a fresh demo worker."}
                     </p>
                   </div>
@@ -7395,7 +11361,7 @@ export function DemoMarketingPage() {
                   </div>
                   <p className="text-sm font-medium text-foreground">
                     {template?.type === "browser"
-                      ? "Start the guided browser walkthrough?"
+                      ? "Start the live Playwright automation?"
                       : "Place the test call now?"}
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -7424,7 +11390,7 @@ export function DemoMarketingPage() {
                       {busy
                         ? "Starting…"
                         : template?.type === "browser"
-                          ? "Start browser demo"
+                          ? "Start browser run"
                           : "Place test call"}
                     </button>
                   </div>
@@ -7463,9 +11429,9 @@ export function DemoMarketingPage() {
                       </h2>
                       <p className="mt-2 max-w-xl text-sm text-muted-foreground leading-relaxed">
                         Type what you want the agent to do in plain English. We
-                        create a temporary voice worker from that description,
-                        provision Retell, and place the test call to the number
-                        you provide—same live dashboard as presets.
+                        create a temporary voice worker, provision Retell, and call
+                        you—then show the transcript and structured fields beside it,
+                        the same data shape you&apos;d push to your CRM.
                       </p>
                     </div>
                   </div>
@@ -7484,9 +11450,10 @@ export function DemoMarketingPage() {
                       className="w-full rounded-xl border border-input bg-background px-3 py-2.5 text-sm shadow-sm"
                       placeholder="Example: You’re an intake coordinator for a dental clinic. Call me, greet briefly, ask for my full name and date of birth, confirm I’m a new patient, then thank me and end politely."
                     />
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {MIN_SCENARIO_LENGTH}+ characters recommended so the AI can
-                      build a solid caller script.
+                    <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
+                      {MIN_SCENARIO_LENGTH}+ characters so the AI can build a solid
+                      caller script. During the live view, the right panel is
+                      CRM-ready captures—not a separate export step.
                     </p>
                     <button
                       type="button"
@@ -7512,9 +11479,10 @@ export function DemoMarketingPage() {
                     Or choose a preset
                   </h2>
                   <p className="mt-2 max-w-2xl text-sm text-muted-foreground leading-relaxed">
-                    Five ready-made roles. Voice: your number → review behavior →
-                    confirm → call. Browser: review → guided walkthrough on this
-                    device.
+                    Five ready-made roles. Voice: we call you, then show transcript +
+                    CRM-ready captures from the same run. Browser: Playwright executes
+                    a real task (Browser Use); live steps and structured captures match
+                    what you&apos;d wire from voice extracts.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -7595,13 +11563,342 @@ export function ConditionalPublicChatbot() {
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: components/public/ContactUsForm.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+const PLANS = {
+  starter: "Starter — 1 worker",
+  growth: "Growth — up to 5 workers",
+  custom: "Custom — unlimited + integrations",
+} as const;
+
+type PlanKey = keyof typeof PLANS;
+
+function normalizePlan(raw: string | null): PlanKey | null {
+  if (raw === "starter" || raw === "growth" || raw === "custom") return raw;
+  return null;
+}
+
+const fieldClass =
+  "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
+
+export function ContactUsForm() {
+  const searchParams = useSearchParams();
+  const planFromUrl = useMemo(
+    () => normalizePlan(searchParams.get("plan")),
+    [searchParams],
+  );
+
+  const [plan, setPlan] = useState<PlanKey | "">(planFromUrl ?? "");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [company, setCompany] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const saveLead = useMutation(api.leads.create);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const tier = plan || planFromUrl;
+    if (!tier) {
+      setError("Choose the plan you’re interested in.");
+      return;
+    }
+    const nameTrim = name.trim();
+    const emailTrim = email.trim();
+    if (!nameTrim) {
+      setError("Please enter your name.");
+      return;
+    }
+    if (!emailTrim || !emailTrim.includes("@")) {
+      setError("Please enter a valid email.");
+      return;
+    }
+
+    const notesParts = [
+      message.trim(),
+      `Interested in: ${PLANS[tier]}`,
+    ].filter(Boolean);
+
+    setBusy(true);
+    try {
+      await saveLead({
+        email: emailTrim,
+        name: nameTrim,
+        company: company.trim() || undefined,
+        notes: notesParts.join("\n\n") || undefined,
+        source: "contact",
+        intent: `get_started:${tier}`,
+      });
+      setDone(true);
+      setName("");
+      setEmail("");
+      setCompany("");
+      setMessage("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Something went wrong. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="rounded-xl border border-border/60 bg-card p-6 shadow-sm sm:p-8">
+        <h2 className="text-lg font-semibold text-foreground">Message sent</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Thanks for reaching out. We&apos;ll reply by email—auth and self-serve
+          billing are on the way, so our team will confirm next steps for now.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link className={cn(buttonVariants())} href="/pricing">
+            Back to pricing
+          </Link>
+          <Link className={cn(buttonVariants({ variant: "outline" }))} href="/">
+            Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void onSubmit(e)} className="space-y-5">
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <label htmlFor="contact-plan" className="text-sm font-medium text-foreground">
+          Plan
+        </label>
+        <select
+          id="contact-plan"
+          required
+          value={plan || planFromUrl || ""}
+          onChange={(e) =>
+            setPlan(normalizePlan(e.target.value) ?? "")
+          }
+          className={cn(fieldClass, "h-10")}
+        >
+          <option value="" disabled>
+            Select a plan
+          </option>
+          {(Object.keys(PLANS) as PlanKey[]).map((key) => (
+            <option key={key} value={key}>
+              {PLANS[key]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground">
+          Pre-filled when you use <strong className="font-medium">Get started</strong>{" "}
+          from pricing.
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="contact-name" className="text-sm font-medium text-foreground">
+          Full name <span className="text-destructive">*</span>
+        </label>
+        <input
+          id="contact-name"
+          name="name"
+          autoComplete="name"
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className={fieldClass}
+          placeholder="Jane Doe"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="contact-email" className="text-sm font-medium text-foreground">
+          Work email <span className="text-destructive">*</span>
+        </label>
+        <input
+          id="contact-email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className={fieldClass}
+          placeholder="you@company.com"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <label
+          htmlFor="contact-company"
+          className="text-sm font-medium text-foreground"
+        >
+          Company <span className="text-muted-foreground">(optional)</span>
+        </label>
+        <input
+          id="contact-company"
+          name="company"
+          autoComplete="organization"
+          value={company}
+          onChange={(e) => setCompany(e.target.value)}
+          className={fieldClass}
+          placeholder="Acme Health"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <label
+          htmlFor="contact-message"
+          className="text-sm font-medium text-foreground"
+        >
+          How can we help? <span className="text-muted-foreground">(optional)</span>
+        </label>
+        <textarea
+          id="contact-message"
+          name="message"
+          rows={4}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          className={cn(fieldClass, "min-h-[100px] resize-y")}
+          placeholder="Rough volume, timelines, integrations, or questions…"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <button
+          type="submit"
+          disabled={busy}
+          className={cn(buttonVariants({ size: "lg" }))}
+        >
+          {busy ? "Sending…" : "Submit"}
+        </button>
+        <Link
+          className={cn(buttonVariants({ variant: "ghost", size: "lg" }))}
+          href="/pricing"
+        >
+          Cancel
+        </Link>
+      </div>
+    </form>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/public/marketing-primitives.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+export function MarketingEyebrow({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p
+      className={cn(
+        "inline-flex w-fit items-center rounded-full border border-primary/18 bg-primary/[0.06] px-3 py-1",
+        "text-[11px] font-semibold uppercase tracking-[0.16em] text-primary",
+        "dark:border-primary/28 dark:bg-primary/[0.11]",
+        className,
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+export function MarketingSectionHeader({
+  eyebrow,
+  title,
+  description,
+  titleId,
+  heading: H = "h2",
+  align = "left",
+  titleClassName,
+  className,
+}: {
+  eyebrow?: string;
+  title: string;
+  description?: ReactNode;
+  titleId?: string;
+  heading?: "h1" | "h2";
+  align?: "left" | "center";
+  titleClassName?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "max-w-2xl space-y-4",
+        align === "center" && "mx-auto text-center",
+        className,
+      )}
+    >
+      {eyebrow ? (
+        <MarketingEyebrow className={align === "center" ? "mx-auto" : undefined}>
+          {eyebrow}
+        </MarketingEyebrow>
+      ) : null}
+      <H
+        id={titleId}
+        className={cn(
+          "text-balance text-3xl font-semibold tracking-tight text-foreground sm:text-4xl",
+          titleClassName,
+        )}
+      >
+        {title}
+      </H>
+      {description ? (
+        <div className="text-pretty leading-relaxed text-muted-foreground sm:text-lg [&_strong]:font-medium [&_strong]:text-foreground">
+          {description}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: components/public/PublicChatbot.tsx
 ````````````````````````````````````````````````````````````````````````
 
 ```
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
 import { MessageCircle, Send, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -7610,6 +11907,48 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Msg = { role: "user" | "assistant"; content: string };
+
+/** Turn bare https URLs in assistant replies into clickable links. */
+function linkifyContent(text: string): ReactNode {
+  const re = /(https?:\/\/[^\s<>"'`;]+)/gi;
+  const parts = text.split(re);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      const href = part.replace(/[),.;!?]+$/, "");
+      const trailing = part.slice(href.length);
+      return (
+        <Fragment key={`${idx}-${href}`}>
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            {href}
+          </a>
+          {trailing}
+        </Fragment>
+      );
+    }
+    return part;
+  });
+}
+
+/** Heuristic: visitor wants to reach a human (opens lead form automatically). */
+function wantsHumanContact(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (
+    /\b(don'?t|do not|no thanks|not interested|without)\b.*\b(human|sales|person|call)\b/i.test(
+      t,
+    )
+  ) {
+    return false;
+  }
+  return /\b(real person|human(?:\s+being)?|talk to (?:a )?(?:human|someone|person)|live (?:agent|rep|person)|sales(?:\s+team)?|account exec|schedule (?:a )?call|book (?:a )?call|speak (?:to|with) (?:a )?(?:human|rep|someone)|get in touch|contact (?:your |a )?team|callback from|call me back)\b/i.test(
+    t,
+  );
+}
 
 export function PublicChatbot() {
   const [open, setOpen] = useState(false);
@@ -7626,12 +11965,18 @@ export function PublicChatbot() {
   const [leadName, setLeadName] = useState("");
   const [leadEmail, setLeadEmail] = useState("");
   const [leadNotes, setLeadNotes] = useState("");
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const [leadSubmitting, setLeadSubmitting] = useState(false);
   const saveLead = useMutation(api.leads.create);
 
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
     const next: Msg[] = [...messages, { role: "user", content: text }];
+    if (wantsHumanContact(text)) {
+      setLeadOpen(true);
+      setLeadError(null);
+    }
     setMessages(next);
     setInput("");
     setBusy(true);
@@ -7667,12 +12012,34 @@ export function PublicChatbot() {
 
   async function submitLead(e: React.FormEvent) {
     e.preventDefault();
-    if (!leadEmail.trim()) return;
+    setLeadError(null);
+    const name = leadName.trim();
+    const email = leadEmail.trim();
+    if (!name) {
+      setLeadError("Please enter your name.");
+      return;
+    }
+    if (!email) {
+      setLeadError("Please enter your email.");
+      return;
+    }
+    const visitorNotes = leadNotes.trim();
+    const transcriptBlock =
+      messages.length > 0
+        ? [
+            "--- Recent chat (for follow-up context) ---",
+            ...messages.slice(-14).map((m) => `${m.role}: ${m.content}`),
+          ].join("\n")
+        : "";
+    const notes =
+      [visitorNotes, transcriptBlock].filter(Boolean).join("\n\n") || undefined;
+
+    setLeadSubmitting(true);
     try {
       await saveLead({
-        email: leadEmail.trim(),
-        name: leadName.trim() || undefined,
-        notes: leadNotes.trim() || undefined,
+        email,
+        name,
+        notes,
         source: "chatbot",
         intent: "talk_to_human",
       });
@@ -7685,11 +12052,15 @@ export function PublicChatbot() {
         {
           role: "assistant",
           content:
-            "Thanks — we saved your details. A teammate will follow up by email.",
+            "Thanks — we saved your name and email. A teammate will follow up soon.",
         },
       ]);
-    } catch {
-      /* toast optional */
+    } catch (err) {
+      setLeadError(
+        err instanceof Error ? err.message : "Could not save. Try again.",
+      );
+    } finally {
+      setLeadSubmitting(false);
     }
   }
 
@@ -7739,7 +12110,7 @@ export function PublicChatbot() {
                     : "mr-4 bg-muted/50 text-muted-foreground",
                 )}
               >
-                {m.content}
+                {m.role === "assistant" ? linkifyContent(m.content) : m.content}
               </div>
             ))}
             {busy ? (
@@ -7757,16 +12128,28 @@ export function PublicChatbot() {
               <button
                 type="button"
                 className="mb-2 w-full text-left text-xs font-medium text-primary hover:underline"
-                onClick={() => setLeadOpen(true)}
+                onClick={() => {
+                  setLeadOpen(true);
+                  setLeadError(null);
+                }}
               >
-                Talk to a human — leave your email
+                Talk to a real person — name &amp; email
               </button>
             ) : (
               <form onSubmit={submitLead} className="mb-2 space-y-1.5">
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  We&apos;ll save this to our leads list so someone on the team
+                  can reach you.
+                </p>
+                {leadError ? (
+                  <p className="text-[11px] text-destructive">{leadError}</p>
+                ) : null}
                 <input
                   value={leadName}
                   onChange={(e) => setLeadName(e.target.value)}
-                  placeholder="Name"
+                  placeholder="Full name *"
+                  required
+                  autoComplete="name"
                   className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 />
                 <input
@@ -7775,12 +12158,13 @@ export function PublicChatbot() {
                   value={leadEmail}
                   onChange={(e) => setLeadEmail(e.target.value)}
                   placeholder="Email *"
+                  autoComplete="email"
                   className="flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 />
                 <textarea
                   value={leadNotes}
                   onChange={(e) => setLeadNotes(e.target.value)}
-                  placeholder="What should we know?"
+                  placeholder="Optional: what should we know?"
                   rows={2}
                   className="flex w-full rounded-md border border-input bg-background px-2 py-1 text-xs"
                 />
@@ -7791,15 +12175,20 @@ export function PublicChatbot() {
                       buttonVariants({ variant: "ghost", size: "sm" }),
                       "h-7 text-xs",
                     )}
-                    onClick={() => setLeadOpen(false)}
+                    disabled={leadSubmitting}
+                    onClick={() => {
+                      setLeadOpen(false);
+                      setLeadError(null);
+                    }}
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
+                    disabled={leadSubmitting}
                     className={cn(buttonVariants({ size: "sm" }), "h-7 text-xs")}
                   >
-                    Send
+                    {leadSubmitting ? "Saving…" : "Send"}
                   </button>
                 </div>
               </form>
@@ -7846,39 +12235,79 @@ export function PublicChatbot() {
 "use client";
 
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
-const navLink = "transition-colors hover:text-foreground text-muted-foreground";
+const navLinkBase =
+  "rounded-md px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors duration-150";
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-50 border-b border-border/80 bg-background/80 backdrop-blur-sm">
-      <div className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3 sm:min-h-0 sm:py-0">
+    <header className="sticky top-0 z-50 border-b border-border/60 bg-background/90 shadow-[0_1px_0_0_rgb(0_0_0/0.03)] backdrop-blur-xl dark:border-border/45 dark:bg-background/85 dark:shadow-[0_1px_0_0_rgb(255_255_255/0.06)]">
+      <div className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-6 py-3 sm:min-h-[3.25rem] sm:py-2.5">
         <Link
           href="/"
-          className="text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-80"
+          className="rounded-md px-1 py-0.5 text-sm font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary"
         >
           Actualizer
         </Link>
         <nav
           aria-label="Main"
-          className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm sm:gap-x-6"
+          className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm sm:gap-x-1.5"
         >
-          <Link className={navLink} href="/">
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/"
+          >
             Home
           </Link>
-          <Link className={navLink} href="/demo">
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/demo"
+          >
             Demo
           </Link>
-          <Link className={cn(navLink)} href="/how-it-works">
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/crm"
+          >
+            CRM
+          </Link>
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/how-it-works"
+          >
             How It Works
           </Link>
-          <Link className={navLink} href="/pricing">
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/pricing"
+          >
             Pricing
           </Link>
-          <Link className={navLink} href="/docs">
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/settings"
+          >
+            Settings
+          </Link>
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/contact"
+          >
+            Contact
+          </Link>
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/docs"
+          >
             API
           </Link>
+          <span
+            className="mx-1 hidden h-5 w-px shrink-0 bg-border/80 sm:block"
+            aria-hidden
+          />
+          <ThemeToggle className="sm:ml-0.5" />
         </nav>
       </div>
     </header>
@@ -7886,12 +12315,312 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const link =
+    "rounded-sm text-muted-foreground underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline";
   return (
-    <footer className="border-t border-border py-8 text-center text-sm text-muted-foreground">
-      <div className="mx-auto max-w-5xl px-6">
-        © {new Date().getFullYear()} Actualizer
+    <footer className="border-t border-border bg-muted/[0.35] dark:bg-muted/[0.06]">
+      <div className="mx-auto max-w-5xl px-6 py-14 sm:py-16">
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-12">
+          <div className="lg:pr-4">
+            <p className="text-sm font-semibold tracking-tight text-foreground">
+              Actualizer
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              Virtual workers for phone and browser—with transcripts, captured data,
+              and integrations your team can trust.
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Product
+            </p>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link className={link} href="/crm">
+                  CRM
+                </Link>
+              </li>
+              <li>
+                <Link className={link} href="/demo">
+                  Demo
+                </Link>
+              </li>
+              <li>
+                <Link className={link} href="/how-it-works">
+                  How it works
+                </Link>
+              </li>
+              <li>
+                <Link className={link} href="/pricing">
+                  Pricing
+                </Link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Developers
+            </p>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link className={link} href="/docs">
+                  API reference
+                </Link>
+              </li>
+              <li>
+                <Link className={link} href="/settings">
+                  Webhooks
+                </Link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Company
+            </p>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link className={link} href="/contact">
+                  Contact
+                </Link>
+              </li>
+              <li>
+                <Link className={link} href="/">
+                  Home
+                </Link>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <p className="mt-12 border-t border-border/60 pt-8 text-center text-sm text-muted-foreground dark:border-border/40">
+          © {new Date().getFullYear()} Actualizer
+        </p>
       </div>
     </footer>
+  );
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/theme-provider.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+/** Must match `app/layout.tsx` boot script and ThemeToggle expectations. */
+export const THEME_STORAGE_KEY = "actualizer-theme";
+
+export type ThemeSetting = "light" | "dark" | "system";
+
+export type ThemeContextValue = {
+  theme: ThemeSetting;
+  setTheme: (theme: ThemeSetting) => void;
+  /** Resolved light/dark (after applying system preference). */
+  resolvedTheme: "light" | "dark";
+  /** False until mounted — avoid SSR/client mismatch in dependents. */
+  mounted: boolean;
+};
+
+const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
+
+function systemPrefersDark(): boolean {
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+function resolveResolved(theme: ThemeSetting): "light" | "dark" {
+  if (theme === "system") {
+    return systemPrefersDark() ? "dark" : "light";
+  }
+  return theme;
+}
+
+function applyDom(theme: ThemeSetting): void {
+  document.documentElement.classList.toggle(
+    "dark",
+    resolveResolved(theme) === "dark",
+  );
+}
+
+function readStoredTheme(): ThemeSetting {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === "light" || raw === "dark" || raw === "system") {
+      return raw;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "dark";
+}
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [theme, setThemeState] = useState<ThemeSetting>("dark");
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const stored = readStoredTheme();
+    setThemeState(stored);
+    applyDom(stored);
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) {
+      return;
+    }
+    applyDom(theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      /* ignore */
+    }
+  }, [theme, mounted]);
+
+  useEffect(() => {
+    if (!mounted || theme !== "system") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyDom("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [mounted, theme]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== THEME_STORAGE_KEY || e.newValue == null) {
+        return;
+      }
+      const v = e.newValue;
+      if (v === "light" || v === "dark" || v === "system") {
+        setThemeState(v);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const setTheme = useCallback((t: ThemeSetting) => {
+    setThemeState(t);
+  }, []);
+
+  const resolvedTheme: "light" | "dark" = mounted
+    ? resolveResolved(theme)
+    : "dark";
+
+  const value = useMemo(
+    (): ThemeContextValue => ({
+      theme,
+      setTheme,
+      resolvedTheme,
+      mounted,
+    }),
+    [theme, setTheme, resolvedTheme, mounted],
+  );
+
+  return (
+    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+  );
+}
+
+export function useTheme(): ThemeContextValue {
+  const ctx = useContext(ThemeContext);
+  if (!ctx) {
+    throw new Error("useTheme must be used within ThemeProvider");
+  }
+  return ctx;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: components/theme-toggle.tsx
+````````````````````````````````````````````````````````````````````````
+
+```
+"use client";
+
+import { Moon, Monitor, Sun } from "lucide-react";
+
+import { useTheme } from "@/components/theme-provider";
+import { cn } from "@/lib/utils";
+
+const modes = [
+  { id: "light" as const, icon: Sun, label: "Light theme" },
+  { id: "dark" as const, icon: Moon, label: "Dark theme" },
+  { id: "system" as const, icon: Monitor, label: "Match system" },
+];
+
+export function ThemeToggle({
+  className,
+  layout = "horizontal",
+}: {
+  className?: string;
+  layout?: "horizontal" | "vertical";
+}) {
+  const { theme, setTheme, mounted } = useTheme();
+
+  if (!mounted) {
+    return (
+      <div
+        className={cn(
+          "rounded-lg border border-border/50 bg-muted/40",
+          layout === "vertical"
+            ? "flex h-[104px] w-9 flex-col gap-1 p-1"
+            : "h-9 w-[104px]",
+          className,
+        )}
+        aria-hidden
+      />
+    );
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label="Color theme"
+      className={cn(
+        "flex rounded-lg border border-border/60 bg-muted/35 p-0.5 shadow-[inset_0_1px_0_0_oklch(1_0_0/6%)] dark:bg-muted/25 dark:shadow-[inset_0_1px_0_0_oklch(1_0_0/5%)]",
+        layout === "vertical" ? "w-full flex-col gap-0.5" : "flex-row",
+        className,
+      )}
+    >
+      {modes.map(({ id, icon: Icon, label }) => {
+        const active = theme === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTheme(id)}
+            className={cn(
+              "flex items-center justify-center rounded-md transition-[color,background-color,box-shadow] duration-150",
+              layout === "vertical"
+                ? "w-full flex-none py-2.5"
+                : "size-8 flex-none",
+              active
+                ? "bg-background text-foreground shadow-sm ring-1 ring-border/60 dark:ring-border/40"
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+            )}
+            aria-pressed={active}
+            aria-label={label}
+          >
+            <Icon className="size-4" strokeWidth={1.75} />
+          </button>
+        );
+      })}
+    </div>
   );
 }
 ```
@@ -7908,13 +12637,14 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-200 ease-out outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/45 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
+        default:
+          "bg-primary text-primary-foreground shadow-sm shadow-primary/10 [a]:hover:bg-primary/88 hover:shadow-md hover:shadow-primary/15 dark:shadow-primary/20 dark:hover:shadow-primary/25",
         outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border bg-background shadow-xs hover:bg-muted hover:text-foreground hover:shadow-sm aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80 aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
@@ -7928,7 +12658,7 @@ const buttonVariants = cva(
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        lg: "h-10 min-h-10 gap-2 px-5 text-[0.9375rem] has-data-[icon=inline-end]:pr-4 has-data-[icon=inline-start]:pl-4",
         icon: "size-8",
         "icon-xs":
           "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
@@ -8013,6 +12743,7 @@ import {
   buildSimulatedStepsFromWorker,
   enrichLegacyCompiledSteps,
 } from "./demoBrowserFlows";
+import { browserQuickRunTaskDescription } from "./browserTaskDescription";
 
 /** @internal Seed a browser task in queued state. */
 export const createQueuedBrowserTask = internalMutation({
@@ -8293,12 +13024,13 @@ export const finalizeBrowserTask = internalMutation({
         }
       }
     } else {
+      let newExceptionId: Id<"exceptions"> | null = null;
       const ex = await ctx.db
         .query("exceptions")
         .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
         .first();
       if (!ex) {
-        await ctx.db.insert("exceptions", {
+        newExceptionId = await ctx.db.insert("exceptions", {
           workerId,
           taskId,
           severity: "medium",
@@ -8308,6 +13040,13 @@ export const finalizeBrowserTask = internalMutation({
           errorMessage: errorMessage ?? "Unknown error",
           createdAt: now,
         });
+      }
+      if (newExceptionId) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.integrationWebhooks.deliverExceptionEvent,
+          { exceptionId: newExceptionId },
+        );
       }
     }
 
@@ -8384,8 +13123,13 @@ function stepsFromConfig(
 }
 
 /**
- * Simulated Browser Use run: creates a task, streams placeholder screenshots via Convex,
- * then completes. Replace the simulation loop with a real Browser Use / Playwright SDK call when ready.
+ * Starts a browser demo or API-triggered run.
+ *
+ * When **`BROWSER_USE_RUNNER_URL`** and **`BROWSER_USE_RUNNER_SECRET`** are set on the Convex
+ * deployment, enqueues the same **Browser Use** job as the dashboard (`runBrowserUseJob`): real
+ * Playwright + runner, optional live step ingest via **`BROWSER_LIVE_INGEST_URL`**.
+ *
+ * Otherwise falls back to the scripted simulation (`browser_simulation` trigger) so the UI still works locally.
  */
 export const startSimulatedRun = action({
   args: {
@@ -8399,6 +13143,44 @@ export const startSimulatedRun = action({
     }
     if (worker.type.toLowerCase() !== "browser") {
       throw new Error("This action is for browser-type workers only.");
+    }
+
+    const runnerUrl = process.env.BROWSER_USE_RUNNER_URL?.trim();
+    const runnerSecret = process.env.BROWSER_USE_RUNNER_SECRET?.trim();
+    if (runnerUrl && runnerSecret) {
+      const taskDescription = browserQuickRunTaskDescription(worker);
+      if (!taskDescription.trim()) {
+        throw new Error(
+          "No browser task text: set naturalLanguageTask or worker description before running.",
+        );
+      }
+      const liveTrigger =
+        triggerSource?.trim() && triggerSource !== "browser_simulation"
+          ? triggerSource.trim()
+          : "browser_use_automation";
+      const taskId: Id<"tasks"> = await ctx.runMutation(
+        internal.tasks.insertBrowserRunTask,
+        {
+          workerId,
+          triggerSource: liveTrigger,
+        },
+      );
+      await ctx.runMutation(internal.browserRuns.createBrowserLiveSession, {
+        taskId,
+        workerId,
+      });
+      await ctx.scheduler.runAfter(
+        0,
+        internal.browserUseAutomation.runBrowserUseJob,
+        {
+          taskId,
+          workerId,
+          taskDescription,
+          maxSteps: 25,
+          headless: true,
+        },
+      );
+      return { taskId, runnerMode: "live" as const };
     }
 
     const taskId: Id<"tasks"> = await ctx.runMutation(
@@ -8494,9 +13276,58 @@ export const startSimulatedRun = action({
       runLog: log,
     });
 
-    return { taskId };
+    return { taskId, runnerMode: "simulation" as const };
   },
 });
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: convex/browserTaskDescription.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Doc } from "./_generated/dataModel";
+
+/** Task string for Browser Use: compiled `agentTask` when present, else saved plain-English brief. */
+export function browserAutomationTaskDescription(
+  worker: Doc<"workers"> | null | undefined,
+): string {
+  if (!worker) return "";
+  const cfg = worker.browserUseConfig;
+  const compiled = cfg?.compiledSteps;
+  if (compiled && typeof compiled === "object" && compiled !== null) {
+    const at = (compiled as { agentTask?: unknown }).agentTask;
+    if (typeof at === "string" && at.trim()) {
+      return at.trim();
+    }
+  }
+  const brief = cfg?.naturalLanguageTask;
+  if (typeof brief === "string" && brief.trim()) {
+    return brief.trim();
+  }
+  return "";
+}
+
+/**
+ * For on-demand runs: use saved browser config, else a short smoke task from worker description.
+ * Matches `lib/browser-automation-task.ts` for Convex actions (no `@/` import).
+ */
+export function browserQuickRunTaskDescription(
+  worker: Doc<"workers"> | null | undefined,
+): string {
+  const saved = browserAutomationTaskDescription(worker);
+  if (saved) return saved;
+  const desc = worker?.description?.trim();
+  if (desc) {
+    return [
+      "Smoke test: open a public page relevant to the worker's purpose, confirm it loads, return the page title and URL as JSON {\"title\",\"url\"}.",
+      "",
+      `Worker purpose: ${desc.slice(0, 1500)}`,
+    ].join("\n");
+  }
+  return "";
+}
 ```
 
 
@@ -8835,6 +13666,12 @@ export const upsertStructuredTaskExtract = internalMutation({
     payload: jsonObject,
   },
   handler: async (ctx, args) => {
+    const log = await ctx.db
+      .query("callLogs")
+      .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+      .first();
+    const contactId = log?.contactId;
+
     const rows = await ctx.db
       .query("capturedData")
       .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
@@ -8849,12 +13686,14 @@ export const upsertStructuredTaskExtract = internalMutation({
         payload: args.payload,
         capturedAt: now,
         label: "Structured extract",
+        ...(contactId && !existing.contactId ? { contactId } : {}),
       });
       return existing._id;
     }
     return await ctx.db.insert("capturedData", {
       workerId: args.workerId,
       taskId: args.taskId,
+      contactId,
       kind: "task_structured_extract",
       label: "Structured extract",
       structuredFields: args.structuredFields,
@@ -8870,6 +13709,22 @@ export const listRecent = query({
   handler: async (ctx, { limit }) => {
     const take = Math.min(limit ?? 100, 400);
     return await ctx.db.query("capturedData").order("desc").take(take);
+  },
+});
+
+/** Captured rows for one task (newest first). */
+export const listByTaskId = query({
+  args: {
+    taskId: v.id("tasks"),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, { taskId, limit }) => {
+    const take = Math.min(limit ?? 200, 500);
+    return await ctx.db
+      .query("capturedData")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .take(take);
   },
 });
 ```
@@ -9103,6 +13958,404 @@ export const detail = query({
       },
       timeline,
     };
+  },
+});
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: convex/customers.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { v } from "convex/values";
+
+function isOpenExceptionStatus(status: string): boolean {
+  const s = status.toLowerCase().trim();
+  return s === "open" || s === "acknowledged";
+}
+
+type CustomerTableRow = {
+  _id: Id<"customers">;
+  name: string;
+  domain: string | null;
+  industry: string | null;
+  status: string;
+  planTier: string | null;
+  contactCount: number;
+  callCount: number;
+  capturedCount: number;
+  openExceptions: number;
+  lastActivityAt: number | null;
+  createdAt: number;
+};
+
+/**
+ * Customers with rolled-up CRM-style stats for the list view.
+ * Stats come from contacts, callLogs, capturedData, and exceptions grouped by customerId.
+ */
+export const listForTable = query({
+  args: {},
+  handler: async (ctx): Promise<CustomerTableRow[]> => {
+    const customers = await ctx.db.query("customers").collect();
+
+    const contactCounts = new Map<string, number>();
+    const contactLast = new Map<string, number>();
+    const contacts = await ctx.db.query("contacts").collect();
+    for (const c of contacts) {
+      if (!c.customerId) continue;
+      const k = c.customerId as string;
+      contactCounts.set(k, (contactCounts.get(k) ?? 0) + 1);
+      const ts = Math.max(c.updatedAt, c.createdAt);
+      const prev = contactLast.get(k) ?? 0;
+      if (ts > prev) contactLast.set(k, ts);
+    }
+
+    const callCounts = new Map<string, number>();
+    const callLast = new Map<string, number>();
+    const calls = await ctx.db.query("callLogs").collect();
+    for (const cl of calls) {
+      if (!cl.customerId) continue;
+      const k = cl.customerId as string;
+      callCounts.set(k, (callCounts.get(k) ?? 0) + 1);
+      const ts = cl.endedAt ?? cl.startedAt ?? cl.createdAt;
+      const prev = callLast.get(k) ?? 0;
+      if (ts > prev) callLast.set(k, ts);
+    }
+
+    const capturedCounts = new Map<string, number>();
+    const capturedLast = new Map<string, number>();
+    const capturedRows = await ctx.db.query("capturedData").collect();
+    for (const row of capturedRows) {
+      if (!row.customerId) continue;
+      const k = row.customerId as string;
+      capturedCounts.set(k, (capturedCounts.get(k) ?? 0) + 1);
+      const prev = capturedLast.get(k) ?? 0;
+      if (row.capturedAt > prev) capturedLast.set(k, row.capturedAt);
+    }
+
+    const openExceptions = new Map<string, number>();
+    const exceptionLast = new Map<string, number>();
+    const exceptions = await ctx.db.query("exceptions").collect();
+    for (const ex of exceptions) {
+      if (!ex.customerId) continue;
+      const k = ex.customerId as string;
+      if (isOpenExceptionStatus(ex.status)) {
+        openExceptions.set(k, (openExceptions.get(k) ?? 0) + 1);
+      }
+      const prev = exceptionLast.get(k) ?? 0;
+      if (ex.createdAt > prev) exceptionLast.set(k, ex.createdAt);
+    }
+
+    const rows: CustomerTableRow[] = customers.map((cust) => {
+      const idKey = cust._id as string;
+      const activityTs = Math.max(
+        contactLast.get(idKey) ?? 0,
+        callLast.get(idKey) ?? 0,
+        capturedLast.get(idKey) ?? 0,
+        exceptionLast.get(idKey) ?? 0,
+      );
+
+      return {
+        _id: cust._id,
+        name: cust.name,
+        domain: cust.domain ?? null,
+        industry: cust.industry ?? null,
+        status: cust.status,
+        planTier: cust.planTier ?? null,
+        contactCount: contactCounts.get(idKey) ?? 0,
+        callCount: callCounts.get(idKey) ?? 0,
+        capturedCount: capturedCounts.get(idKey) ?? 0,
+        openExceptions: openExceptions.get(idKey) ?? 0,
+        lastActivityAt: activityTs > 0 ? activityTs : null,
+        createdAt: cust.createdAt,
+      };
+    });
+
+    rows.sort((a, b) => {
+      const sortA = a.lastActivityAt ?? a.createdAt;
+      const sortB = b.lastActivityAt ?? b.createdAt;
+      if (sortB !== sortA) return sortB - sortA;
+      return b.createdAt - a.createdAt;
+    });
+
+    return rows;
+  },
+});
+
+/** Minimal rows for pickers / filters — alphabetical by name. */
+export const listForPicker = query({
+  args: {},
+  handler: async (ctx) => {
+    const customers = await ctx.db.query("customers").collect();
+    const rows = customers.map((c) => ({ _id: c._id, name: c.name }));
+    rows.sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+    return rows;
+  },
+});
+
+type ActivityItem =
+  | {
+      kind: "call";
+      at: number;
+      id: Id<"callLogs">;
+      direction: "inbound" | "outbound";
+      fromNumber: string;
+      toNumber: string;
+      disposition: string;
+      summary: string | null;
+      workerName: string | null;
+    }
+  | {
+      kind: "capture";
+      at: number;
+      id: Id<"capturedData">;
+      captureKind: string;
+      label: string | null;
+      workerName: string | null;
+    }
+  | {
+      kind: "exception";
+      at: number;
+      id: Id<"exceptions">;
+      title: string;
+      severity: "low" | "medium" | "high" | "critical";
+      status: string;
+      workerName: string | null;
+    };
+
+const ACTIVITY_CAP = 200;
+
+/** Single-customer view: profile, aggregates, linked contacts, merged activity timeline. */
+export const detail = query({
+  args: { customerId: v.id("customers") },
+  handler: async (ctx, { customerId }) => {
+    const customer = await ctx.db.get(customerId);
+    if (!customer) {
+      return null;
+    }
+
+    const linkedContacts = await ctx.db
+      .query("contacts")
+      .withIndex("by_customerId", (q) => q.eq("customerId", customerId))
+      .collect();
+
+    const callRows = await ctx.db
+      .query("callLogs")
+      .withIndex("by_customerId_startedAt", (q) =>
+        q.eq("customerId", customerId),
+      )
+      .collect();
+
+    const captureRows = await ctx.db
+      .query("capturedData")
+      .withIndex("by_customerId_capturedAt", (q) =>
+        q.eq("customerId", customerId),
+      )
+      .collect();
+
+    const exceptionRows = await ctx.db
+      .query("exceptions")
+      .withIndex("by_customerId", (q) => q.eq("customerId", customerId))
+      .collect();
+
+    const workerIds = new Set<Id<"workers">>();
+    for (const c of callRows) {
+      if (c.workerId) workerIds.add(c.workerId);
+    }
+    for (const row of captureRows) {
+      if (row.workerId) workerIds.add(row.workerId);
+    }
+    for (const ex of exceptionRows) {
+      if (ex.workerId) workerIds.add(ex.workerId);
+    }
+
+    const workerNames = new Map<Id<"workers">, string>();
+    for (const wid of workerIds) {
+      const w = await ctx.db.get(wid);
+      workerNames.set(wid, w?.name ?? "Unknown worker");
+    }
+
+    const workerLabel = (id: Id<"workers"> | undefined) =>
+      id ? (workerNames.get(id) ?? "Unknown worker") : null;
+
+    const stats = {
+      contactCount: linkedContacts.length,
+      callCount: callRows.length,
+      capturedCount: captureRows.length,
+      openExceptions: exceptionRows.filter((ex) =>
+        isOpenExceptionStatus(ex.status),
+      ).length,
+      activityTotalCount:
+        callRows.length + captureRows.length + exceptionRows.length,
+    };
+
+    const activity: ActivityItem[] = [];
+
+    for (const c of callRows) {
+      activity.push({
+        kind: "call",
+        at: c.endedAt ?? c.startedAt ?? c.createdAt,
+        id: c._id,
+        direction: c.direction,
+        fromNumber: c.fromNumber,
+        toNumber: c.toNumber,
+        disposition: c.disposition,
+        summary: c.summary ?? null,
+        workerName: workerLabel(c.workerId ?? undefined),
+      });
+    }
+
+    for (const row of captureRows) {
+      activity.push({
+        kind: "capture",
+        at: row.capturedAt,
+        id: row._id,
+        captureKind: row.kind,
+        label: row.label ?? null,
+        workerName: workerLabel(row.workerId ?? undefined),
+      });
+    }
+
+    for (const ex of exceptionRows) {
+      activity.push({
+        kind: "exception",
+        at: ex.createdAt,
+        id: ex._id,
+        title: ex.title,
+        severity: ex.severity,
+        status: ex.status,
+        workerName: workerLabel(ex.workerId ?? undefined),
+      });
+    }
+
+    activity.sort((a, b) => b.at - a.at);
+    const activityCapped = activity.slice(0, ACTIVITY_CAP);
+
+    return {
+      customer,
+      stats,
+      contacts: linkedContacts,
+      activity: activityCapped,
+    };
+  },
+});
+
+export const create = mutation({
+  args: {
+    name: v.string(),
+    domain: v.optional(v.string()),
+    industry: v.optional(v.string()),
+    status: v.optional(v.string()),
+    planTier: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    externalId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const name = args.name.trim();
+    if (!name) {
+      throw new Error("Name is required");
+    }
+    const now = Date.now();
+    return await ctx.db.insert("customers", {
+      name,
+      domain: args.domain?.trim() || undefined,
+      industry: args.industry?.trim() || undefined,
+      status: (args.status?.trim() || "prospect").toLowerCase(),
+      planTier: args.planTier?.trim() || undefined,
+      notes: args.notes?.trim() || undefined,
+      externalId: args.externalId?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+export const update = mutation({
+  args: {
+    customerId: v.id("customers"),
+    name: v.optional(v.string()),
+    domain: v.optional(v.string()),
+    industry: v.optional(v.string()),
+    status: v.optional(v.string()),
+    planTier: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    externalId: v.optional(v.string()),
+  },
+  handler: async (ctx, { customerId, ...fields }) => {
+    const cur = await ctx.db.get(customerId);
+    if (!cur) {
+      throw new Error("Customer not found");
+    }
+    const patch: Record<string, unknown> = { updatedAt: Date.now() };
+    if (fields.name !== undefined) {
+      const n = fields.name.trim();
+      if (!n) {
+        throw new Error("Name cannot be empty");
+      }
+      patch.name = n;
+    }
+    if (fields.domain !== undefined) {
+      patch.domain = fields.domain.trim() || undefined;
+    }
+    if (fields.industry !== undefined) {
+      patch.industry = fields.industry.trim() || undefined;
+    }
+    if (fields.status !== undefined) {
+      patch.status = fields.status.trim().toLowerCase();
+    }
+    if (fields.planTier !== undefined) {
+      patch.planTier = fields.planTier.trim() || undefined;
+    }
+    if (fields.notes !== undefined) {
+      patch.notes = fields.notes.trim() || undefined;
+    }
+    if (fields.externalId !== undefined) {
+      patch.externalId = fields.externalId.trim() || undefined;
+    }
+    await ctx.db.patch(customerId, patch);
+  },
+});
+
+export const archive = mutation({
+  args: { customerId: v.id("customers") },
+  handler: async (ctx, { customerId }) => {
+    const cur = await ctx.db.get(customerId);
+    if (!cur) {
+      throw new Error("Customer not found");
+    }
+    await ctx.db.patch(customerId, {
+      status: "archived",
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+export const linkContact = mutation({
+  args: {
+    contactId: v.id("contacts"),
+    customerId: v.union(v.id("customers"), v.null()),
+  },
+  handler: async (ctx, { contactId, customerId }) => {
+    const contact = await ctx.db.get(contactId);
+    if (!contact) {
+      throw new Error("Contact not found");
+    }
+    if (customerId !== null) {
+      const cust = await ctx.db.get(customerId);
+      if (!cust) {
+        throw new Error("Customer not found");
+      }
+    }
+    const now = Date.now();
+    await ctx.db.patch(contactId, {
+      customerId: customerId ?? undefined,
+      updatedAt: now,
+    });
   },
 });
 ```
@@ -9432,6 +14685,7 @@ export const recentCapturedData = query({
         label: row.label ?? null,
         capturedAt: row.capturedAt,
         workerId: row.workerId ?? null,
+        taskId: row.taskId ?? null,
         workerName: await resolveName(row.workerId),
         payloadPreview: previewPayload(row.payload),
       })),
@@ -9818,6 +15072,114 @@ export const listRecent = query({
   },
 });
 
+function payloadPreview(payload: unknown, maxLen: number): string {
+  try {
+    const s = JSON.stringify(payload, null, 0);
+    if (s.length <= maxLen) return s;
+    return `${s.slice(0, maxLen)}…`;
+  } catch {
+    return "[payload]";
+  }
+}
+
+/** Demo sessions + task + captures for the admin / prospect activity view. */
+export const listRecentForAdmin = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    const take = Math.min(limit ?? 80, 200);
+    const rows = await ctx.db
+      .query("demoSessions")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(take);
+
+    return await Promise.all(
+      rows.map(async (r) => {
+        let workerName: string | null = null;
+        if (r.workerId) {
+          const w = await ctx.db.get(r.workerId);
+          workerName = w?.name ?? null;
+        }
+
+        let task: {
+          _id: string;
+          status: string;
+          taskType: string;
+          triggerSource: string;
+          transcriptExcerpt: string | null;
+        } | null = null;
+        let captured: Array<{
+          kind: string;
+          label: string | null;
+          extractionSummary: string | null;
+          payloadPreview: string;
+          capturedAt: number;
+        }> = [];
+        let exceptions: Array<{
+          title: string;
+          severity: string;
+          status: string;
+        }> = [];
+
+        if (r.taskId) {
+          const t = await ctx.db.get(r.taskId);
+          if (t) {
+            const tr = t.transcript?.trim();
+            task = {
+              _id: t._id,
+              status: t.status,
+              taskType: t.taskType,
+              triggerSource: t.triggerSource,
+              transcriptExcerpt:
+                tr && tr.length > 0
+                  ? tr.length > 400
+                    ? `${tr.slice(0, 400)}…`
+                    : tr
+                  : null,
+            };
+          }
+
+          const capRows = await ctx.db
+            .query("capturedData")
+            .withIndex("by_taskId", (q) => q.eq("taskId", r.taskId!))
+            .collect();
+
+          capRows.sort((a, b) => b.capturedAt - a.capturedAt);
+
+          captured = capRows.map((c) => ({
+            kind: c.kind,
+            label: c.label ?? null,
+            extractionSummary: c.extractionSummary ?? null,
+            payloadPreview: payloadPreview(c.payload, 500),
+            capturedAt: c.capturedAt,
+          }));
+
+          const exRows = await ctx.db
+            .query("exceptions")
+            .withIndex("by_taskId", (q) => q.eq("taskId", r.taskId!))
+            .collect();
+
+          exRows.sort((a, b) => b.createdAt - a.createdAt);
+
+          exceptions = exRows.map((e) => ({
+            title: e.title,
+            severity: e.severity,
+            status: e.status,
+          }));
+        }
+
+        return {
+          ...r,
+          workerName,
+          task,
+          captured,
+          exceptions,
+        };
+      }),
+    );
+  },
+});
+
 export const get = query({
   args: { sessionId: v.id("demoSessions") },
   handler: async (ctx, { sessionId }) => {
@@ -9835,6 +15197,13 @@ export const get = query({
 import { mutation, query } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
+
+export const getById = query({
+  args: { id: v.id("exceptions") },
+  handler: async (ctx, { id }) => {
+    return await ctx.db.get(id);
+  },
+});
 
 /**
  * Exceptions linked to a task, with worker name and task start time for the table.
@@ -10000,6 +15369,7 @@ import { httpAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { verify } from "retell-sdk";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
+import { normalizedRetellTranscriptFromPayload } from "./retellTranscript";
 import type { Id } from "./_generated/dataModel";
 
 const http = httpRouter();
@@ -10052,8 +15422,7 @@ http.route({
     }
 
     const callId = call.call_id;
-    const transcript =
-      typeof call.transcript === "string" ? call.transcript : "";
+    const transcript = normalizedRetellTranscriptFromPayload(call);
     const callStatus =
       typeof call.call_status === "string" ? call.call_status : "registered";
     const uiPhase = mapRetellToLiveUiPhase(callStatus, transcript);
@@ -10242,6 +15611,16 @@ export const deliverTaskEvent = internalAction({
         payload: c.payload,
         capturedAt: c.capturedAt,
       })),
+      exceptions: captured.exceptions.map((ex) => ({
+        id: ex._id,
+        severity: ex.severity,
+        category: ex.category,
+        status: ex.status,
+        title: ex.title,
+        detail: ex.detail ?? null,
+        errorMessage: ex.errorMessage ?? null,
+        createdAt: ex.createdAt,
+      })),
     };
 
     try {
@@ -10255,6 +15634,85 @@ export const deliverTaskEvent = internalAction({
       }
     } catch (e) {
       console.warn("Webhook delivery failed", e);
+    }
+  },
+});
+
+/**
+ * POST JSON when a new exception row is created (automation failure, etc.).
+ * Fires in addition to task.completed / task.failed if both occur for the same run.
+ */
+export const deliverExceptionEvent = internalAction({
+  args: { exceptionId: v.id("exceptions") },
+  handler: async (ctx, { exceptionId }) => {
+    const url = await ctx.runQuery(internal.settings.getOutboundWebhookUrlInternal, {});
+    if (!url) {
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return;
+    }
+
+    const ex = await ctx.runQuery(api.exceptions.getById, {
+      id: exceptionId,
+    });
+    if (!ex) {
+      return;
+    }
+
+    const task = ex.taskId ? await ctx.runQuery(api.tasks.get, { id: ex.taskId }) : null;
+    const workerId = ex.workerId ?? task?.workerId;
+    const worker = workerId
+      ? await ctx.runQuery(api.workers.get, { id: workerId })
+      : null;
+
+    const body = {
+      event: "exception.created",
+      exception: {
+        id: exceptionId,
+        workerId: ex.workerId ?? null,
+        taskId: ex.taskId ?? null,
+        severity: ex.severity,
+        category: ex.category,
+        status: ex.status,
+        title: ex.title,
+        detail: ex.detail ?? null,
+        errorMessage: ex.errorMessage ?? null,
+        context: ex.context ?? null,
+        createdAt: ex.createdAt,
+      },
+      task: task
+        ? {
+            id: task._id,
+            workerId: task.workerId,
+            taskType: task.taskType,
+            status: task.status,
+            triggerSource: task.triggerSource,
+            startedAt: task.startedAt ?? null,
+            completedAt: task.completedAt ?? null,
+            errorMessage: task.errorMessage ?? null,
+          }
+        : null,
+      workerName: worker?.name ?? null,
+    };
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        console.warn("Exception webhook returned", res.status, await res.text());
+      }
+    } catch (e) {
+      console.warn("Exception webhook delivery failed", e);
     }
   },
 });
@@ -10272,7 +15730,7 @@ import { v } from "convex/values";
 export const create = mutation({
   args: {
     email: v.string(),
-    name: v.optional(v.string()),
+    name: v.string(),
     company: v.optional(v.string()),
     intent: v.optional(v.string()),
     notes: v.optional(v.string()),
@@ -10283,6 +15741,10 @@ export const create = mutation({
     if (!email || !email.includes("@")) {
       throw new Error("Valid email is required.");
     }
+    const name = args.name?.trim() ?? "";
+    if (!name) {
+      throw new Error("Name is required.");
+    }
     const now = Date.now();
     const existing = await ctx.db
       .query("leads")
@@ -10290,7 +15752,7 @@ export const create = mutation({
       .unique();
     if (existing) {
       await ctx.db.patch(existing._id, {
-        name: args.name ?? existing.name,
+        name,
         company: args.company ?? existing.company,
         intent: args.intent ?? existing.intent,
         notes: args.notes ?? existing.notes,
@@ -10299,7 +15761,7 @@ export const create = mutation({
     }
     return await ctx.db.insert("leads", {
       email,
-      name: args.name,
+      name,
       company: args.company,
       intent: args.intent,
       notes: args.notes,
@@ -10332,6 +15794,8 @@ import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { linkOutboundVoiceTaskToContact } from "./voiceCrmLink";
+import { mergeRetellTranscriptChunks } from "./retellTranscript";
 
 const uiPhaseValidator = v.union(
   v.literal("dialing"),
@@ -10348,6 +15812,18 @@ export const getByRetellCallId = query({
       .query("voiceLiveCalls")
       .withIndex("by_retellCallId", (q) => q.eq("retellCallId", retellCallId))
       .unique();
+  },
+});
+
+/** Latest live row for a voice task (one outbound call per task in normal flows). */
+export const getByTaskId = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    return await ctx.db
+      .query("voiceLiveCalls")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .first();
   },
 });
 
@@ -10459,66 +15935,94 @@ export const ingestRetellSnapshot = internalMutation({
       .withIndex("by_retellCallId", (q) => q.eq("retellCallId", args.retellCallId))
       .unique();
 
+    const transcriptMerged = mergeRetellTranscriptChunks(
+      existing?.transcript,
+      args.transcript,
+    );
+    const ingest = { ...args, transcript: transcriptMerged };
+
     if (existing) {
       await ctx.db.patch(existing._id, {
-        taskId: args.taskId,
-        workerId: args.workerId,
-        uiPhase: args.uiPhase,
-        transcript: args.transcript,
-        retellCallStatus: args.retellCallStatus,
-        disconnectionReason: args.disconnectionReason,
-        startTimestamp: args.startTimestamp,
-        endTimestamp: args.endTimestamp,
+        taskId: ingest.taskId,
+        workerId: ingest.workerId,
+        uiPhase: ingest.uiPhase,
+        transcript: ingest.transcript,
+        retellCallStatus: ingest.retellCallStatus,
+        disconnectionReason: ingest.disconnectionReason,
+        startTimestamp: ingest.startTimestamp,
+        endTimestamp: ingest.endTimestamp,
         updatedAt: now,
       });
     } else {
       await ctx.db.insert("voiceLiveCalls", {
-        retellCallId: args.retellCallId,
-        taskId: args.taskId,
-        workerId: args.workerId,
-        uiPhase: args.uiPhase,
-        transcript: args.transcript,
-        retellCallStatus: args.retellCallStatus,
-        disconnectionReason: args.disconnectionReason,
-        startTimestamp: args.startTimestamp,
-        endTimestamp: args.endTimestamp,
+        retellCallId: ingest.retellCallId,
+        taskId: ingest.taskId,
+        workerId: ingest.workerId,
+        uiPhase: ingest.uiPhase,
+        transcript: ingest.transcript,
+        retellCallStatus: ingest.retellCallStatus,
+        disconnectionReason: ingest.disconnectionReason,
+        startTimestamp: ingest.startTimestamp,
+        endTimestamp: ingest.endTimestamp,
         createdAt: now,
         updatedAt: now,
       });
     }
 
-    await syncLinkedTask(ctx, args);
+    await syncLinkedTask(ctx, ingest);
 
-    if (args.uiPhase === "completed") {
-      const task = await ctx.db.get(args.taskId);
+    if (ingest.uiPhase === "completed") {
+      let contactId: Id<"contacts"> | null = null;
+      try {
+        contactId = await linkOutboundVoiceTaskToContact(ctx, {
+          taskId: ingest.taskId,
+          workerId: ingest.workerId,
+        });
+      } catch {
+        /* still complete call flow if CRM link fails */
+      }
+
+      const task = await ctx.db.get(ingest.taskId);
       if (task) {
         if (task.status === "failed") {
-          const existing = await ctx.db
+          const existingEx = await ctx.db
             .query("exceptions")
-            .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+            .withIndex("by_taskId", (q) => q.eq("taskId", ingest.taskId))
             .first();
-          if (!existing) {
-            await ctx.db.insert("exceptions", {
-              workerId: args.workerId,
-              taskId: args.taskId,
+          let newExceptionId: Id<"exceptions"> | null = null;
+          if (!existingEx) {
+            newExceptionId = await ctx.db.insert("exceptions", {
+              workerId: ingest.workerId,
+              taskId: ingest.taskId,
               severity: "medium",
               category: "automation_failure",
               status: "open",
               title: "Voice task failed",
               errorMessage: task.errorMessage,
-              detail: args.disconnectionReason,
+              detail: ingest.disconnectionReason,
               createdAt: Date.now(),
             });
           }
+          if (newExceptionId) {
+            await ctx.scheduler.runAfter(
+              0,
+              internal.integrationWebhooks.deliverExceptionEvent,
+              { exceptionId: newExceptionId },
+            );
+          }
         } else if (task.transcript?.trim()) {
-          const cap = await ctx.db
+          const taskCaps = await ctx.db
             .query("capturedData")
-            .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
-            .first();
-          if (!cap) {
+            .withIndex("by_taskId", (q) => q.eq("taskId", ingest.taskId))
+            .collect();
+          const hasVoiceTranscript = taskCaps.some(
+            (c) => c.kind === "voice_transcript",
+          );
+          if (!hasVoiceTranscript) {
             await ctx.db.insert("capturedData", {
-              taskId: args.taskId,
-              workerId: args.workerId,
+              taskId: ingest.taskId,
+              workerId: ingest.workerId,
+              contactId: contactId ?? undefined,
               kind: "voice_transcript",
               label: "Transcript excerpt",
               payload: { text: task.transcript.slice(0, 4000) },
@@ -10529,10 +16033,10 @@ export const ingestRetellSnapshot = internalMutation({
       }
 
       await ctx.scheduler.runAfter(0, internal.integrationWebhooks.deliverTaskEvent, {
-        taskId: args.taskId,
+        taskId: ingest.taskId,
       });
       await ctx.scheduler.runAfter(0, internal.taskStructuredExtract.runForTask, {
-        taskId: args.taskId,
+        taskId: ingest.taskId,
       });
     }
   },
@@ -10553,6 +16057,7 @@ import { action } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
+import { normalizedRetellTranscriptFromPayload } from "./retellTranscript";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -10575,8 +16080,12 @@ async function pullRetellIntoConvex(
 
   const retell = new Retell({ apiKey: requireEnv("RETELL_API_KEY") });
   const call = await retell.call.retrieve(retellCallId);
-  const transcript =
-    typeof call.transcript === "string" ? call.transcript : "";
+  const transcript = normalizedRetellTranscriptFromPayload(
+    call as unknown as {
+      transcript?: unknown;
+      transcript_object?: unknown;
+    },
+  );
   const uiPhase = mapRetellToLiveUiPhase(call.call_status, transcript);
 
   await ctx.runMutation(internal.liveVoiceCall.ingestRetellSnapshot, {
@@ -10784,6 +16293,77 @@ export function mapRetellToLiveUiPhase(
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: convex/retellTranscript.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+/**
+ * Retell calls expose `transcript` (string, often only after the call ends) and/or
+ * `transcript_object` (utterances during/after the call). We normalize so Convex
+ * always stores a single plain-text transcript for CRM + extraction.
+ */
+
+function labelForRole(role: string | undefined): string {
+  switch (role) {
+    case "user":
+      return "User";
+    case "agent":
+      return "Agent";
+    case "transfer_target":
+      return "Transfer";
+    default:
+      return "Speaker";
+  }
+}
+
+/** Build "User: … / Agent: …" text from Retell `transcript_object` items. */
+export function normalizedRetellTranscriptFromPayload(call: {
+  transcript?: unknown;
+  transcript_object?: unknown;
+}): string {
+  const raw = call.transcript;
+  if (typeof raw === "string" && raw.trim()) {
+    return raw.trim();
+  }
+  const obj = call.transcript_object;
+  if (!Array.isArray(obj) || obj.length === 0) {
+    return "";
+  }
+  const lines: string[] = [];
+  for (const item of obj) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const u = item as { role?: string; content?: unknown };
+    const content =
+      typeof u.content === "string" ? u.content.trim() : "";
+    if (!content) {
+      continue;
+    }
+    lines.push(`${labelForRole(u.role)}: ${content}`);
+  }
+  return lines.join("\n\n");
+}
+
+/** Keep the longer transcript so a late empty API payload does not wipe streaming text. */
+export function mergeRetellTranscriptChunks(
+  previous: string | undefined,
+  incoming: string | undefined,
+): string {
+  const a = (previous ?? "").trim();
+  const b = (incoming ?? "").trim();
+  if (!b) {
+    return a;
+  }
+  if (!a) {
+    return b;
+  }
+  return b.length >= a.length ? b : a;
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: convex/schema.ts
 ````````````````````````````````````````````````````````````````````````
 
@@ -10932,7 +16512,9 @@ export default defineSchema({
     endTimestamp: v.optional(v.number()),
     updatedAt: v.number(),
     createdAt: v.number(),
-  }).index("by_retellCallId", ["retellCallId"]),
+  })
+    .index("by_retellCallId", ["retellCallId"])
+    .index("by_taskId", ["taskId"]),
 
   /** Structured payloads extracted during voice or browser runs (forms, APIs, parsers). */
   capturedData: defineTable({
@@ -11317,6 +16899,12 @@ export const finishBrowserRunTask = internalMutation({
       errorMessage,
       transcript,
     });
+    if (status === "completed" || status === "failed") {
+      await ctx.db.patch(task.workerId, { lastRun: now });
+      await ctx.scheduler.runAfter(0, internal.integrationWebhooks.deliverTaskEvent, {
+        taskId,
+      });
+    }
   },
 });
 
@@ -11431,6 +17019,9 @@ export const runForTask = internalAction({
     }
 
     const worker = await ctx.runQuery(api.workers.get, { id: task.workerId });
+    const voiceLive = await ctx.runQuery(api.liveVoiceCall.getByTaskId, {
+      taskId,
+    });
     const expansion = await ctx.runQuery(api.tasks.expansionData, { taskId });
     const captured = expansion.captured.filter(
       (c) => c.kind !== "task_structured_extract",
@@ -11438,13 +17029,19 @@ export const runForTask = internalAction({
 
     let source = `Task type: ${task.taskType}\nStatus: ${task.status}\n`;
     if (worker) {
-      source += `Worker: ${worker.name}\nWorker description: ${worker.description.slice(0, 1500)}\n`;
+      const desc = worker.description?.trim() ?? "";
+      source += `Worker: ${worker.name}\nWorker description: ${desc.slice(0, 1500)}\n`;
     }
     if (task.errorMessage?.trim()) {
       source += `\nError: ${task.errorMessage.trim()}\n`;
     }
-    if (task.transcript?.trim()) {
-      source += `\n--- Transcript ---\n${task.transcript.trim()}\n`;
+
+    const taskT = task.transcript?.trim() ?? "";
+    const liveT = voiceLive?.transcript?.trim() ?? "";
+    const transcriptForModel =
+      liveT.length > taskT.length ? liveT : taskT || liveT;
+    if (transcriptForModel) {
+      source += `\n--- Transcript ---\n${transcriptForModel}\n`;
     }
     if (captured.length > 0) {
       source += `\n--- Other captured rows ---\n`;
@@ -11478,6 +17075,7 @@ Rules:
 - field keys: short human-readable labels (e.g. "Contact name", "Booking status", "URL visited").
 - values: plain strings, single line when possible.
 - Extract only what the source supports; omit uncertain keys or use "Not stated".
+- Do NOT copy bracketed placeholders from a worker prompt (e.g. [Patient's Full Name]); only use text the user or agent actually said in the transcript.
 - For failed tasks, capture partial facts and reflect failure in summary.`;
 
     const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
@@ -11548,6 +17146,99 @@ Rules:
     "isolatedModules": true
   },
   "include": ["./**/*"]
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: convex/voiceCrmLink.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+
+/**
+ * When an outbound voice call completes, ensure a Contact exists for the callee
+ * (`toNumber`), link the call log, and attach all `capturedData` for the task
+ * so /crm and contacts views reflect "after the call" state.
+ */
+export async function linkOutboundVoiceTaskToContact(
+  ctx: MutationCtx,
+  args: {
+    taskId: Id<"tasks">;
+    workerId: Id<"workers">;
+  },
+): Promise<Id<"contacts"> | null> {
+  const log = await ctx.db
+    .query("callLogs")
+    .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+    .first();
+
+  if (!log || log.direction !== "outbound") {
+    return null;
+  }
+
+  const phone = log.toNumber.trim();
+  if (!phone) {
+    return null;
+  }
+
+  const worker = await ctx.db.get(args.workerId);
+  const cfg =
+    worker?.configuration && typeof worker.configuration === "object"
+      ? (worker.configuration as Record<string, unknown>)
+      : {};
+  const isDemo = cfg.demo === true;
+
+  let contact = await ctx.db
+    .query("contacts")
+    .withIndex("by_phone", (q) => q.eq("phone", phone))
+    .first();
+
+  const now = Date.now();
+  if (!contact) {
+    const displayName = isDemo
+      ? `Demo · ${phone}`
+      : `Caller ${phone}`;
+    const id = await ctx.db.insert("contacts", {
+      displayName,
+      phone,
+      leadStage: "reached",
+      notes: isDemo
+        ? "Created from Actualizer voice demo; captures sync after the call ends."
+        : "Created automatically from an outbound voice task.",
+      tags: isDemo ? ["actualizer_demo"] : undefined,
+      createdAt: now,
+      updatedAt: now,
+    });
+    contact = await ctx.db.get(id);
+  } else {
+    await ctx.db.patch(contact._id, { updatedAt: now });
+  }
+
+  if (!contact) {
+    return null;
+  }
+
+  if (log.contactId !== contact._id) {
+    await ctx.db.patch(log._id, {
+      contactId: contact._id,
+      workerId: args.workerId,
+    });
+  }
+
+  const captures = await ctx.db
+    .query("capturedData")
+    .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
+    .collect();
+  for (const c of captures) {
+    if (!c.contactId) {
+      await ctx.db.patch(c._id, { contactId: contact._id });
+    }
+  }
+
+  return contact._id;
 }
 ```
 
@@ -12088,6 +17779,87 @@ export function convexServer(): ConvexHttpClient {
 
 
 ````````````````````````````````````````````````````````````````````````
+## FILE: lib/page-metadata.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+import type { Metadata } from "next";
+
+import {
+  DEFAULT_DESCRIPTION,
+  DEFAULT_KEYWORDS,
+  getSiteOrigin,
+  SITE_NAME,
+  TAGLINE,
+} from "@/lib/site-config";
+
+type PublicPageMetaOptions = {
+  /** Short title segment (becomes `Title · Actualizer` when root template applies). */
+  title: string;
+  description?: string;
+  /** Path only, e.g. `/pricing` */
+  path: string;
+  noIndex?: boolean;
+};
+
+/** Home uses an absolute title so the root `%s · …` template does not double the product name. */
+export function homePageMetadata(): Metadata {
+  const title = `${SITE_NAME} — ${TAGLINE}`;
+  const url = `${getSiteOrigin()}/`;
+  return {
+    title: { absolute: title },
+    description: DEFAULT_DESCRIPTION,
+    keywords: DEFAULT_KEYWORDS,
+    openGraph: {
+      title,
+      description: DEFAULT_DESCRIPTION,
+      url,
+      siteName: SITE_NAME,
+      locale: "en_US",
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description: DEFAULT_DESCRIPTION,
+    },
+  };
+}
+
+export function publicPageMeta({
+  title,
+  description = DEFAULT_DESCRIPTION,
+  path,
+  noIndex = false,
+}: PublicPageMetaOptions): Metadata {
+  const origin = getSiteOrigin();
+  const url = `${origin}${path}`;
+  return {
+    title,
+    description,
+    keywords: [...new Set([...DEFAULT_KEYWORDS, title, SITE_NAME])],
+    robots: noIndex
+      ? { index: false, follow: false }
+      : { index: true, follow: true },
+    openGraph: {
+      title: `${title} · ${SITE_NAME}`,
+      description,
+      url,
+      siteName: SITE_NAME,
+      locale: "en_US",
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} · ${SITE_NAME}`,
+      description,
+    },
+  };
+}
+```
+
+
+````````````````````````````````````````````````````````````````````````
 ## FILE: lib/retell.ts
 ````````````````````````````````````````````````````````````````````````
 
@@ -12108,6 +17880,38 @@ export function getRetellClient(): Retell {
   }
   return new Retell({ apiKey });
 }
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: lib/site-config.ts
+````````````````````````````````````````````````````````````````````````
+
+```
+/** Canonical marketing URL (no trailing slash). */
+export function getSiteOrigin(): string {
+  return (
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://actualizer.app"
+  ).replace(/\/$/, "");
+}
+
+export const SITE_NAME = "Actualizer";
+
+export const TAGLINE = "Hire Virtual Workers";
+
+export const DEFAULT_DESCRIPTION =
+  "AI workers that place calls and run browser tasks—with transcripts, captured data, and integrations your ops team can trust.";
+
+export const DEFAULT_KEYWORDS = [
+  "AI voice agents",
+  "phone automation",
+  "browser automation",
+  "virtual workers",
+  "Retell",
+  "healthcare intake",
+  "operations automation",
+  "Actualizer",
+];
 ```
 
 
@@ -12407,7 +18211,8 @@ export default nextConfig;
     "convex:env:push": "node scripts/sync-env-to-convex.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "review:bundle": "node scripts/build-review-bundle.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
@@ -12445,42 +18250,80 @@ export default nextConfig;
 ````````````````````````````````````````````````````````````````````````
 
 ```
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Virtual Workers Platform
 
-## Getting Started
+Product-facing app (**Actualizer**): AI workers that run **voice** calls (Retell) and **browser** automation (Browser Use), with a Convex backend for realtime tasks, transcripts, and captured data.
 
-First, run the development server:
+**Repository:** [github.com/Belchonen123/Ai-Virtual-Workers-Platform](https://github.com/Belchonen123/Ai-Virtual-Workers-Platform)
+
+## Stack
+
+- **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS
+- **Backend:** [Convex](https://convex.dev) (queries, mutations, actions, HTTP routes)
+- **Voice:** [Retell AI](https://retellai.com) outbound/inbound agents
+- **LLM:** Anthropic (Convex actions + optional Next.js marketing chat)
+- **Browser automation:** Self-hosted runner under `services/browser-use-runner` (see that folder’s README)
+
+## Prerequisites
+
+- Node.js 20+
+- npm
+- Convex account (`npx convex dev` links this project to a dev deployment)
+- API keys as described in `.env.example`
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
+# Edit .env.local: Convex URLs, ANTHROPIC_API_KEY, RETELL_API_KEY,
+# RETELL_OUTBOUND_FROM_NUMBER (E.164 caller ID from Retell), etc.
+
+# Push server-side secrets from .env.local to your Convex deployment:
+npm run convex:env:push
+
+# Convex + Next together (recommended for local dev):
+npm run dev:with-convex
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). The dashboard lives under `/dashboard`; public marketing and demo flows use the main routes (`/demo`, `/pricing`, etc.).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Purpose |
+| -------- | ------- |
+| `npm run dev` | Next.js only |
+| `npm run convex:dev` | Convex codegen/watch only |
+| `npm run dev:with-convex` | Convex + Next in one process |
+| `npm run convex:env:push` | Sync selected vars from `.env.local` → Convex |
+| `npm run build` | Production build |
+| `npm run lint` | ESLint |
 
-## Learn More
+## Environment notes
 
-To learn more about Next.js, take a look at the following resources:
+- **Never commit** `.env.local` or `.env.convex.local` — they are gitignored.
+- Use **`.env.example`** (and **`.env.convex.example`**) as templates.
+- Voice outbound calls require **`RETELL_OUTBOUND_FROM_NUMBER`** on the Convex deployment (not only in Next.js).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Repo layout (high level)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Path | Role |
+| ---- | ---- |
+| `app/` | Next.js routes (marketing, dashboard, API routes) |
+| `convex/` | Schema, functions, Retell webhooks, Browser Use hooks |
+| `components/` | UI (marketing, dashboard, demo) |
+| `lib/` | Shared helpers, site config, templates |
+| `services/browser-use-runner/` | Optional Node runner for browser automation |
 
-## Deploy on Vercel
+## Deploy
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- **Vercel (monorepo):** Root **`vercel.json`** declares **`experimentalServices`**: Next.js at `/` and **`browser-use-runner`** under **`/_browser-use-runner`**. Redeploy/import after committing that file. Set Convex **`BROWSER_USE_RUNNER_URL`** to the full runner endpoint (include **`/run`**), e.g. `https://<your-deployment>.vercel.app/_browser-use-runner/run`, plus **`BROWSER_USE_RUNNER_SECRET`** on both Convex and the runner. The runner uses Playwright/Chromium; if Vercel’s runner service fails to build or run, host **`services/browser-use-runner`** separately (e.g. Fly.io — see that folder’s README).
+- **Next.js:** Any Node host; set `NEXT_PUBLIC_*` and server env vars per `.env.example`.
+- **Convex:** `npx convex deploy` for production (after configuring prod deployment and secrets in the Convex dashboard).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## License
+
+Private project unless otherwise noted.
 ```
 
 
@@ -12494,14 +18337,122 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20.10"
+  },
   "scripts": {
     "start": "node server.mjs",
+    "healthcheck": "node -e \"const p=process.env.PORT||8080;fetch('http://127.0.0.1:'+p+'/healthz').then(r=>r.json()).then(j=>process.exit(j.ok?0:1)).catch(()=>process.exit(1))\"",
     "postinstall": "npx playwright install chromium"
   },
   "dependencies": {
     "browser-use": "0.6.0"
   }
 }
+```
+
+
+````````````````````````````````````````````````````````````````````````
+## FILE: services/browser-use-runner/README.md
+````````````````````````````````````````````````````````````````````````
+
+```
+# Browser Use runner (Convex sidecar)
+
+HTTP service wrapping [`browser-use`](https://www.npmjs.com/package/browser-use) **v0.6.0** (TypeScript + Playwright). Convex posts automation jobs to **`POST /run`** using `BROWSER_USE_RUNNER_URL` (must be the **full URL**, including `/run`).
+
+## Routes
+
+- **`GET /healthz`** — `{ "ok": true }`
+- **`POST /run`** — JSON body; header **`X-Runner-Secret`** must equal `BROWSER_USE_RUNNER_SECRET`
+
+## Local development
+
+From this directory:
+
+```bash
+npm install && npm start
+```
+
+Requires **`ANTHROPIC_API_KEY`** and **`BROWSER_USE_RUNNER_SECRET`** in the environment (optional **`PORT`**, default **8080**). The `postinstall` script installs Chromium for local dev; the Docker image skips that via `npm install --ignore-scripts`.
+
+### Smoke tests (`curl`)
+
+**Health:**
+
+```bash
+curl -sS http://127.0.0.1:8080/healthz
+```
+
+Expect JSON with `"ok": true`.
+
+**Run a short task:**
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/run \
+  -H "Content-Type: application/json" \
+  -H "X-Runner-Secret: your-long-random-string" \
+  -d '{"taskDescription":"Open https://example.com and read the main heading.","maxSteps":8,"headless":true}'
+```
+
+Or use **`npm run healthcheck`** (hits `/healthz` on `PORT` or 8080).
+
+## Environment variables
+
+These names show up across **Convex** and the **runner** (e.g. Fly.io):
+
+| Name | Where to set | Purpose |
+|------|----------------|---------|
+| **`BROWSER_USE_RUNNER_URL`** | Convex dashboard | Public URL of this service, **including path** `/run` (e.g. `https://your-app.fly.dev/run`). |
+| **`BROWSER_USE_RUNNER_SECRET`** | Convex **and** runner | Shared HMAC-style shared secret; Convex sends `X-Runner-Secret`, runner validates. |
+| **`BROWSER_LIVE_INGEST_URL`** | Convex dashboard | Usually `https://<deployment>.convex.site/browser-live-step` for live step updates (`X-Browser-Live-Secret`). |
+| **`ANTHROPIC_API_KEY`** | **Runner only** (Fly secrets) | Claude API key; the agent runs inside this Node process, not in Convex. |
+
+Optional on the runner: **`BROWSER_USE_ANTHROPIC_MODEL`** (default `claude-sonnet-4-20250514`).
+
+## Docker
+
+Build and run locally:
+
+```bash
+docker build -t browser-use-runner .
+docker run --rm -p 8080:8080 \
+  -e ANTHROPIC_API_KEY \
+  -e BROWSER_USE_RUNNER_SECRET \
+  browser-use-runner
+```
+
+The image is based on **`mcr.microsoft.com/playwright:v1.58.2-jammy`** (Chromium and libraries preinstalled). Dependencies install with **`--ignore-scripts`** to avoid a second Playwright browser download. The process runs as **`pwuser`**.
+
+## Deploy on Fly.io
+
+1. Install the [Fly CLI](https://fly.io/docs/hands-on/install-flyctl/) and log in.
+2. Copy **`fly.toml`** and set **`app`** to your Fly app name (or run **`fly launch`** from this folder and merge settings).
+3. Set runner secrets (at minimum):
+
+   ```bash
+   fly secrets set ANTHROPIC_API_KEY=sk-ant-api03-... BROWSER_USE_RUNNER_SECRET=your-long-random-string
+   ```
+
+4. Deploy:
+
+   ```bash
+   fly deploy
+   ```
+
+5. In the **Convex** dashboard, set:
+
+   - `BROWSER_USE_RUNNER_URL` = `https://<your-app>.fly.dev/run` (or your custom domain + `/run`)
+   - `BROWSER_USE_RUNNER_SECRET` = same value as on Fly
+   - `BROWSER_LIVE_INGEST_URL` = `https://<your-deployment>.convex.site/browser-live-step`
+
+The sample **`fly.toml`** maps **8080**, enables an HTTP health check on **`/healthz`**, and uses a 2&nbsp;GB VM; increase memory if heavy pages fail under load.
+
+## Response shape
+
+Success **200**: `{ success, extractedData, screenshots, errors, stepCount }` with `screenshots` as `{ step, url, imageBase64 }[]`.
+
+Error **500**: `{ "error": "<message>" }`.
 ```
 
 

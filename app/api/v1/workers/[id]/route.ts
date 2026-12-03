@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import { requireApiAuth } from "@/lib/api-auth";
 import type { Id } from "@/convex/_generated/dataModel";
 
 type Params = { params: Promise<{ id: string }> };
@@ -9,8 +10,13 @@ type Params = { params: Promise<{ id: string }> };
  * GET /api/v1/workers/:id
  * Returns the worker document plus a small status summary for integrations.
  */
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
   try {
+    const auth = await requireApiAuth(req);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.message }, { status: auth.status });
+    }
+
     const { id } = await params;
     const client = convexServer();
     const workerId = id as Id<"workers">;

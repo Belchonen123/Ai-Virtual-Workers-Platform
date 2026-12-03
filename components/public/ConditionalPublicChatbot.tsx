@@ -7,7 +7,9 @@ export function ConditionalPublicChatbot() {
   const pathname = usePathname();
   if (
     pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/admin")
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/book") ||
+    pathname.startsWith("/embed")
   ) {
     return null;
   }

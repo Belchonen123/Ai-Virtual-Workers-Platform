@@ -1,5 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { getOrCreateDefaultWorkspaceId } from "./workspaces";
+import { internal } from "./_generated/api";
 
 export const create = mutation({
   args: {
@@ -33,7 +35,8 @@ export const create = mutation({
       });
       return existing._id;
     }
-    return await ctx.db.insert("leads", {
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const leadId = await ctx.db.insert("leads", {
       email,
       name,
       company: args.company,
@@ -41,7 +44,35 @@ export const create = mutation({
       notes: args.notes,
       source: args.source,
       createdAt: now,
+      workspaceId,
     });
+    await ctx.runMutation(internal.workflowDispatch.emit, {
+      workspaceId,
+      kind: "form.submitted",
+      payload: {
+        leadId,
+        formSource: args.source,
+        lead: {
+          email,
+          name,
+          company: args.company ?? null,
+          intent: args.intent ?? null,
+        },
+      },
+    });
+    const lines = [
+      `Source: ${args.source}`,
+      `Name: ${name}`,
+      `Email: ${email}`,
+      args.company ? `Company: ${args.company}` : null,
+      args.intent ? `Intent: ${args.intent}` : null,
+      args.notes ? `Notes:\n${args.notes}` : null,
+    ].filter(Boolean);
+    await ctx.scheduler.runAfter(0, internal.inquiryNotifications.sendInquiryEmail, {
+      subject: `New inquiry (${args.source}): ${name}`,
+      textBody: lines.join("\n"),
+    });
+    return leadId;
   },
 });
 

@@ -277,6 +277,208 @@ export const activityFeed = query({
   },
 });
 
+function utcDayKey(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function utcDayLabelLong(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function effectiveCallTime(log: Doc<"callLogs">): number {
+  return log.endedAt ?? log.startedAt ?? log.createdAt;
+}
+
+function normalizeDisposition(d: string): string {
+  const t = d.trim().toLowerCase().replace(/\s+/g, "_");
+  return t.length ? t : "unknown";
+}
+
+function isCompletedDisposition(norm: string): boolean {
+  return norm !== "failed" && norm !== "registered";
+}
+
+function percentile(sortedAsc: number[], p: number): number {
+  if (sortedAsc.length === 0) return 0;
+  const idx = Math.min(
+    sortedAsc.length - 1,
+    Math.max(0, Math.ceil((p / 100) * sortedAsc.length) - 1),
+  );
+  return sortedAsc[idx];
+}
+
+/**
+ * Voice analytics for a time window [from, to] inclusive (ms UTC).
+ * Call inclusion uses endedAt ?? startedAt ?? createdAt on each call log row.
+ */
+export const callMetrics = query({
+  args: {
+    from: v.number(),
+    to: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const from = Math.min(args.from, args.to);
+    const to = Math.max(args.from, args.to);
+
+    const padMs = 2 * 86400000;
+    const batch = await ctx.db
+      .query("callLogs")
+      .withIndex("by_createdAt", (q) =>
+        q.gte("createdAt", from - padMs).lte("createdAt", to + padMs),
+      )
+      .take(25_000);
+
+    const inWindow: Doc<"callLogs">[] = [];
+    for (const log of batch) {
+      const t = effectiveCallTime(log);
+      if (t >= from && t <= to) {
+        inWindow.push(log);
+      }
+    }
+
+    const totalCalls = inWindow.length;
+    let completedCalls = 0;
+    let bookedCount = 0;
+    const dispositionBreakdown: Record<string, number> = {};
+    const durations: number[] = [];
+
+    const dayMap = new Map<
+      string,
+      { dayStart: number; total: number; booked: number; byDisp: Map<string, number> }
+    >();
+
+    const workerMap = new Map<
+      Id<"workers"> | "__none__",
+      { total: number; booked: number; completed: number }
+    >();
+
+    for (const log of inWindow) {
+      const norm = normalizeDisposition(log.disposition);
+      dispositionBreakdown[norm] = (dispositionBreakdown[norm] ?? 0) + 1;
+
+      if (isCompletedDisposition(norm)) {
+        completedCalls += 1;
+      }
+      if (norm === "booked") {
+        bookedCount += 1;
+      }
+
+      const dMs = log.durationMs;
+      if (typeof dMs === "number" && dMs > 0) {
+        durations.push(dMs);
+      }
+
+      const dayStart = startOfUtcDay(effectiveCallTime(log));
+      const dateKey = utcDayKey(dayStart);
+      let dm = dayMap.get(dateKey);
+      if (!dm) {
+        dm = { dayStart, total: 0, booked: 0, byDisp: new Map() };
+        dayMap.set(dateKey, dm);
+      }
+      dm.total += 1;
+      if (norm === "booked") {
+        dm.booked += 1;
+      }
+      dm.byDisp.set(norm, (dm.byDisp.get(norm) ?? 0) + 1);
+
+      const wkey = log.workerId ?? "__none__";
+      let wm = workerMap.get(wkey);
+      if (!wm) {
+        wm = { total: 0, booked: 0, completed: 0 };
+        workerMap.set(wkey, wm);
+      }
+      wm.total += 1;
+      if (norm === "booked") {
+        wm.booked += 1;
+      }
+      if (isCompletedDisposition(norm)) {
+        wm.completed += 1;
+      }
+    }
+
+    durations.sort((a, b) => a - b);
+    const avgTalkTimeMs =
+      durations.length === 0
+        ? 0
+        : Math.round(durations.reduce((s, x) => s + x, 0) / durations.length);
+    const p50TalkTimeMs = percentile(durations, 50);
+    const p95TalkTimeMs = percentile(durations, 95);
+
+    const bookingRate =
+      completedCalls === 0 ? 0 : bookedCount / completedCalls;
+
+    const byDay = [...dayMap.entries()]
+      .sort((a, b) => a[1].dayStart - b[1].dayStart)
+      .map(([date, dm]) => {
+        const row: Record<string, string | number> = {
+          date,
+          label: utcDayLabelLong(dm.dayStart),
+          total: dm.total,
+          booked: dm.booked,
+        };
+        for (const [disp, c] of dm.byDisp) {
+          row[disp] = c;
+        }
+        return row as {
+          date: string;
+          label: string;
+          total: number;
+          booked: number;
+          [k: string]: string | number;
+        };
+      });
+
+    const workerIds = [...workerMap.keys()].filter(
+      (k): k is Id<"workers"> => k !== "__none__",
+    );
+    const workerNamesLookup = new Map<Id<"workers">, string>();
+    for (const wid of workerIds) {
+      const w = await ctx.db.get(wid);
+      workerNamesLookup.set(wid, w?.name ?? "Unknown worker");
+    }
+
+    const byWorker = [...workerMap.entries()]
+      .map(([wid, stats]) => {
+        const wRate =
+          stats.completed === 0 ? 0 : stats.booked / stats.completed;
+        return {
+          workerId: wid === "__none__" ? "" : wid,
+          workerName:
+            wid === "__none__"
+              ? "Unassigned"
+              : (workerNamesLookup.get(wid as Id<"workers">) ??
+                "Unknown worker"),
+          total: stats.total,
+          booked: stats.booked,
+          bookingRate: wRate,
+        };
+      })
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.booked - a.booked || b.total - a.total);
+
+    return {
+      totalCalls,
+      completedCalls,
+      avgTalkTimeMs,
+      p50TalkTimeMs,
+      p95TalkTimeMs,
+      dispositionBreakdown,
+      bookingRate,
+      byDay,
+      byWorker,
+    };
+  },
+});
+
 function previewPayload(payload: unknown): string {
   try {
     const s = JSON.stringify(payload);
@@ -317,6 +519,7 @@ export const recentCapturedData = query({
         label: row.label ?? null,
         capturedAt: row.capturedAt,
         workerId: row.workerId ?? null,
+        taskId: row.taskId ?? null,
         workerName: await resolveName(row.workerId),
         payloadPreview: previewPayload(row.payload),
       })),

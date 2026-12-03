@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ArrowRight, Database, Headset, Share2 } from "lucide-react";
 
 const steps = [
@@ -8,12 +9,12 @@ const steps = [
   },
   {
     title: "We extract",
-    body: "Speech becomes a live transcript plus structured fields in Convex: names, numbers, answers—whatever the agent captures.",
+    body: "When the call ends, we finalize the task: transcript and tool results become structured rows in Convex, tied to your phone number.",
     Icon: Database,
   },
   {
     title: "It hits your CRM",
-    body: "The same rows can sync to Salesforce, HubSpot, or your own API via webhook. No re-keying from the recording.",
+    body: "Open CRM or Contacts—after hang-up you’ll see a record for this number plus captures (summary fields appear once extraction finishes).",
     Icon: Share2,
   },
 ] as const;
@@ -55,6 +56,16 @@ export function DemoCrmJourneyStrip() {
           </div>
         ))}
       </div>
+      <p className="mt-5 text-center text-xs text-muted-foreground">
+        See the same data in your{" "}
+        <Link
+          href="/crm"
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          live CRM view
+        </Link>
+        .
+      </p>
     </div>
   );
 }

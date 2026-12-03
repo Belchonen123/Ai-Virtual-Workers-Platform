@@ -6,6 +6,7 @@ import { action } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
+import { normalizedRetellTranscriptFromPayload } from "./retellTranscript";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -28,9 +29,20 @@ async function pullRetellIntoConvex(
 
   const retell = new Retell({ apiKey: requireEnv("RETELL_API_KEY") });
   const call = await retell.call.retrieve(retellCallId);
-  const transcript =
-    typeof call.transcript === "string" ? call.transcript : "";
+  const transcript = normalizedRetellTranscriptFromPayload(
+    call as unknown as {
+      transcript?: unknown;
+      transcript_object?: unknown;
+    },
+  );
   const uiPhase = mapRetellToLiveUiPhase(call.call_status, transcript);
+
+  const recordingUrl =
+    call.call_status === "ended" &&
+    typeof call.recording_url === "string" &&
+    call.recording_url.trim() !== ""
+      ? call.recording_url.trim()
+      : undefined;
 
   await ctx.runMutation(internal.liveVoiceCall.ingestRetellSnapshot, {
     retellCallId,
@@ -42,6 +54,7 @@ async function pullRetellIntoConvex(
     disconnectionReason: call.disconnection_reason ?? undefined,
     startTimestamp: call.start_timestamp ?? undefined,
     endTimestamp: call.end_timestamp ?? undefined,
+    recordingUrl,
   });
 
   return { uiPhase, retellCallStatus: call.call_status };

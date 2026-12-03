@@ -1,9 +1,8 @@
 "use client";
 
 import { Moon, Monitor, Sun } from "lucide-react";
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
 
+import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 
 const modes = [
@@ -19,12 +18,7 @@ export function ThemeToggle({
   className?: string;
   layout?: "horizontal" | "vertical";
 }) {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const { theme, setTheme, mounted } = useTheme();
 
   if (!mounted) {
     return (

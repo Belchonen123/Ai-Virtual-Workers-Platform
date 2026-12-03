@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="Callback voice workflow">
+  <defs>
+    <linearGradient id="bg4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#422006"/>
+      <stop offset="100%" stop-color="#78350f"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg4)" rx="12"/>
+  <text x="48" y="70" fill="#fffbeb" font-family="system-ui,Segoe UI,sans-serif" font-size="22" font-weight="600">Callback queue � Voice</text>
+  <text x="48" y="104" fill="#fcd34d" font-family="system-ui,Segoe UI,sans-serif" font-size="14">Trigger: Tag added � callback_requested</text>
+  <rect x="48" y="150" width="544" height="100" rx="12" fill="#92400e" stroke="#fbbf24"/>
+  <text x="72" y="212" fill="#fffbeb" font-family="monospace" font-size="16">start_voice_call</text>
+  <text x="72" y="238" fill="#fde68a" font-family="system-ui,sans-serif" font-size="13">Schedule bulk tagging or pair with your morning list at 9am.</text>
+</svg>

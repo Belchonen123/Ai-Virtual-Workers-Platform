@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { toE164 } from "../lib/phone";
 
 const E164 = /^\+\d{10,15}$/;
 
@@ -17,12 +18,12 @@ function requireEnv(name: string): string {
 }
 
 function normalizeToE164(raw: string): string {
-  const trimmed = raw.trim();
-  if (E164.test(trimmed)) {
-    return trimmed;
+  const parsed = toE164(raw);
+  if (parsed && E164.test(parsed)) {
+    return parsed;
   }
   throw new Error(
-    "Phone number must be in E.164 format (e.g. +14155552671).",
+    "Phone number must be in E.164 format (e.g. +14155552671) or a normalizable US/local number.",
   );
 }
 

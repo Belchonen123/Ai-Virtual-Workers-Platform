@@ -7,6 +7,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { buttonVariants } from "@/components/ui/button";
+import { CallDispositionBadge } from "@/components/dashboard/CallDispositionBadge";
+import { LeadStageBadge } from "@/components/dashboard/LeadStageBadge";
+import { CrmAuditHistorySection } from "@/components/dashboard/CrmAuditHistorySection";
 import {
   DashboardEmptyState,
   DetailLoadingSkeleton,
@@ -136,7 +139,6 @@ function activityBodyText(
     const parts = [
       `${item.direction} call`,
       `${item.fromNumber} → ${item.toNumber}`,
-      item.disposition,
     ];
     if (item.summary?.trim()) {
       parts.push(item.summary.trim());
@@ -156,6 +158,7 @@ export function CustomerDetailPage({ customerId }: Props) {
     api.customers.detail,
     customerId ? { customerId: customerId as Id<"customers"> } : "skip",
   );
+  const leadStages = useQuery(api.leadStages.list);
 
   const update = useMutation(api.customers.update);
   const archive = useMutation(api.customers.archive);
@@ -342,6 +345,8 @@ export function CustomerDetailPage({ customerId }: Props) {
           </div>
         ))}
       </div>
+
+      <CrmAuditHistorySection entity="customer" entityId={customerId} />
 
       <div
         role="tablist"
@@ -543,8 +548,11 @@ export function CustomerDetailPage({ customerId }: Props) {
                         "—"
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 capitalize text-muted-foreground">
-                      {c.leadStage?.trim() || "—"}
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <LeadStageBadge
+                        stageKey={c.leadStage?.trim() || null}
+                        stages={leadStages ?? []}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -572,8 +580,13 @@ export function CustomerDetailPage({ customerId }: Props) {
                   key={`${item.kind}-${item.id}`}
                   className="rounded-lg border border-border/50 bg-card px-4 py-3 text-sm"
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-medium text-foreground">{kind}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-foreground">{kind}</span>
+                      {item.kind === "call" ? (
+                        <CallDispositionBadge disposition={item.disposition} />
+                      ) : null}
+                    </div>
                     <span className="tabular-nums text-xs text-muted-foreground">
                       {formatWhen(item.at)}
                     </span>

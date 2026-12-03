@@ -169,3 +169,40 @@
     animation: none;
   }
 }
+
+/* Demo browser viewport: pure CSS “mouse” motion (no Browser Use / paid APIs). */
+@keyframes browser-demo-cursor-path {
+  0% {
+    transform: translate(14%, 26%);
+  }
+  18% {
+    transform: translate(58%, 30%);
+  }
+  36% {
+    transform: translate(72%, 52%);
+  }
+  54% {
+    transform: translate(44%, 68%);
+  }
+  72% {
+    transform: translate(22%, 54%);
+  }
+  90% {
+    transform: translate(36%, 38%);
+  }
+  100% {
+    transform: translate(14%, 26%);
+  }
+}
+
+.browser-demo-cursor-motion {
+  animation: browser-demo-cursor-path 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-demo-cursor-motion {
+    animation: none;
+    transform: translate(48%, 52%);
+  }
+}

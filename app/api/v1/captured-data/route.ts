@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import { requireApiAuth } from "@/lib/api-auth";
 import type { Id } from "@/convex/_generated/dataModel";
 
 function parseLimit(raw: string | null, fallback: number, max: number): number {
@@ -16,6 +17,11 @@ function parseLimit(raw: string | null, fallback: number, max: number): number {
  */
 export async function GET(req: Request) {
   try {
+    const auth = await requireApiAuth(req);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.message }, { status: auth.status });
+    }
+
     const { searchParams } = new URL(req.url);
     const limit = parseLimit(searchParams.get("limit"), 200, 400);
     const taskIdRaw = searchParams.get("taskId")?.trim();

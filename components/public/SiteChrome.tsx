@@ -1,6 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import {
+  SITE_CONTACT_PHONE_DISPLAY,
+  SITE_CONTACT_PHONE_E164,
+  SITE_INQUIRIES_EMAIL,
+} from "@/lib/siteContact";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +37,12 @@ export function SiteHeader() {
             href="/demo"
           >
             Demo
+          </Link>
+          <Link
+            className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
+            href="/crm"
+          >
+            CRM
           </Link>
           <Link
             className={cn(navLinkBase, "hover:bg-muted/90 hover:text-foreground")}
@@ -96,6 +107,11 @@ export function SiteFooter() {
             </p>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
+                <Link className={link} href="/crm">
+                  CRM
+                </Link>
+              </li>
+              <li>
                 <Link className={link} href="/demo">
                   Demo
                 </Link>
@@ -138,6 +154,16 @@ export function SiteFooter() {
                 <Link className={link} href="/contact">
                   Contact
                 </Link>
+              </li>
+              <li>
+                <a className={link} href={`tel:${SITE_CONTACT_PHONE_E164}`}>
+                  {SITE_CONTACT_PHONE_DISPLAY}
+                </a>
+              </li>
+              <li>
+                <a className={link} href={`mailto:${SITE_INQUIRIES_EMAIL}`}>
+                  {SITE_INQUIRIES_EMAIL}
+                </a>
               </li>
               <li>
                 <Link className={link} href="/">

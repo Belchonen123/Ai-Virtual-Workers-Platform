@@ -12,6 +12,8 @@ import {
   dashRow,
 } from "@/components/dashboard/dashboard-states";
 import { CreateCustomerDialog } from "@/components/dashboard/CreateCustomerDialog";
+import { ShowDemoDataToggle } from "@/components/dashboard/ShowDemoDataToggle";
+import { useShowDemoDataPreference } from "@/hooks/useShowDemoDataPreference";
 import { cn } from "@/lib/utils";
 
 function formatWhen(ts: number): string {
@@ -79,12 +81,16 @@ function statusPill(status: string) {
 }
 
 export type CustomersTableProps = {
+  includeDemo: boolean;
   onRequestNewCustomer?: () => void;
 };
 
-export function CustomersTable({ onRequestNewCustomer }: CustomersTableProps) {
+export function CustomersTable({
+  includeDemo,
+  onRequestNewCustomer,
+}: CustomersTableProps) {
   const router = useRouter();
-  const rows = useQuery(api.customers.listForTable, {});
+  const rows = useQuery(api.customers.listForTable, { includeDemo });
 
   if (rows === undefined) {
     return <DashboardTableSkeleton rows={8} />;
@@ -209,6 +215,7 @@ export function CustomersTable({ onRequestNewCustomer }: CustomersTableProps) {
 /** Header (“Customers”), New customer control, table, and create dialog. */
 export function CustomersPageContent() {
   const [createOpen, setCreateOpen] = useState(false);
+  const { includeDemo, setIncludeDemo } = useShowDemoDataPreference();
 
   return (
     <>
@@ -222,16 +229,36 @@ export function CustomersPageContent() {
             for each account you work.
           </p>
         </div>
-        <button
-          type="button"
-          className={cn(buttonVariants(), "shrink-0")}
-          onClick={() => setCreateOpen(true)}
-        >
-          New customer
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+          <ShowDemoDataToggle
+            includeDemo={includeDemo}
+            onIncludeDemoChange={setIncludeDemo}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/v1/export/customers"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "inline-flex",
+            )}
+          >
+            Download CSV
+          </a>
+          <button
+            type="button"
+            className={cn(buttonVariants(), "inline-flex")}
+            onClick={() => setCreateOpen(true)}
+          >
+            New customer
+          </button>
+        </div>
+        </div>
       </div>
 
-      <CustomersTable onRequestNewCustomer={() => setCreateOpen(true)} />
+      <CustomersTable
+        includeDemo={includeDemo}
+        onRequestNewCustomer={() => setCreateOpen(true)}
+      />
 
       <CreateCustomerDialog open={createOpen} onOpenChange={setCreateOpen} />
     </>

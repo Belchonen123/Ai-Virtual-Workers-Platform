@@ -25,7 +25,9 @@ export default function DashboardLayout({
       <DashboardSidebar />
       <div className="relative flex min-h-screen min-w-0 flex-1 flex-col">
         <DashboardToastHost />
-        <main className="page-enter flex-1 px-5 py-6 md:px-10 md:py-8">{children}</main>
+        <main className="page-enter flex-1 px-3 pb-6 pt-18 sm:px-5 md:px-10 md:py-8">
+          {children}
+        </main>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
 import { TasksTable } from "@/components/dashboard/TasksTable";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const controlClass =
@@ -70,13 +71,24 @@ export function TasksPageContent() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div className="space-y-0.5">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground md:text-xl">
-          Tasks
-        </h1>
-        <p className="max-w-xl text-sm leading-snug text-muted-foreground">
-          Recent task runs across all workers: type, status, timing, and cost.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-0.5">
+          <h1 className="text-lg font-semibold tracking-tight text-foreground md:text-xl">
+            Tasks
+          </h1>
+          <p className="max-w-xl text-sm leading-snug text-muted-foreground">
+            Recent task runs across all workers: type, status, timing, and cost.
+          </p>
+        </div>
+        <a
+          href="/api/v1/export/calls"
+          className={cn(
+            buttonVariants({ variant: "outline", size: "sm" }),
+            "inline-flex shrink-0",
+          )}
+        >
+          Download CSV
+        </a>
       </div>
 
       {workers === undefined ? (

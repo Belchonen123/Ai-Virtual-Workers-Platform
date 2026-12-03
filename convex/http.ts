@@ -3,7 +3,105 @@ import { httpAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { verify } from "retell-sdk";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
+import { normalizedRetellTranscriptFromPayload } from "./retellTranscript";
+import { extractToolResultsFromRetellCall } from "./retellToolPayload";
 import type { Id } from "./_generated/dataModel";
+
+function twilioFormToRecord(fd: FormData): Record<string, string> {
+  const o: Record<string, string> = {};
+  fd.forEach((val, key) => {
+    o[key] = typeof val === "string" ? val : "";
+  });
+  return o;
+}
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let x = 0;
+  for (let i = 0; i < a.length; i++) {
+    x |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return x === 0;
+}
+
+async function verifyTwilioSignature(
+  authToken: string,
+  signature: string | null,
+  url: string,
+  params: Record<string, string>,
+): Promise<boolean> {
+  if (!signature) {
+    return false;
+  }
+  const sorted = Object.keys(params).sort();
+  let payload = url;
+  for (const k of sorted) {
+    payload += k + (params[k] ?? "");
+  }
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(authToken),
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
+  let bin = "";
+  const bytes = new Uint8Array(sigBuf);
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]!);
+  }
+  const expected = btoa(bin);
+  return timingSafeEqualStrings(expected, signature);
+}
+
+function extractTelnyxInbound(
+  body: unknown,
+): { text: string; from: string; to: string } | null {
+  try {
+    const o = body as Record<string, unknown>;
+    const data = (o.data ?? o) as Record<string, unknown>;
+    const payload = (data.payload ?? data.message ?? data.record ?? data) as
+      | Record<string, unknown>
+      | undefined;
+    if (!payload || typeof payload !== "object") {
+      return null;
+    }
+    const text = String(
+      payload.text ??
+        payload.body ??
+        (payload as { content?: string }).content ??
+        "",
+    ).trim();
+    let from = "";
+    const fromObj = payload.from as Record<string, unknown> | undefined;
+    if (fromObj && typeof fromObj.phone_number === "string") {
+      from = fromObj.phone_number;
+    } else if (typeof payload.from === "string") {
+      from = payload.from;
+    }
+    let to = "";
+    const toField = payload.to;
+    if (Array.isArray(toField) && toField[0] && typeof toField[0] === "object") {
+      const t0 = toField[0] as Record<string, unknown>;
+      to = String(t0.phone_number ?? t0.number ?? "");
+    } else if (typeof toField === "string") {
+      to = toField;
+    } else if (toField && typeof toField === "object") {
+      const t = toField as Record<string, unknown>;
+      to = String(t.phone_number ?? t.number ?? "");
+    }
+    if (!text || !from || !to) {
+      return null;
+    }
+    return { text, from, to };
+  } catch {
+    return null;
+  }
+}
 
 const http = httpRouter();
 
@@ -55,8 +153,7 @@ http.route({
     }
 
     const callId = call.call_id;
-    const transcript =
-      typeof call.transcript === "string" ? call.transcript : "";
+    const transcript = normalizedRetellTranscriptFromPayload(call);
     const callStatus =
       typeof call.call_status === "string" ? call.call_status : "registered";
     const uiPhase = mapRetellToLiveUiPhase(callStatus, transcript);
@@ -70,6 +167,13 @@ http.route({
     if (!taskId || !workerId) {
       return new Response(null, { status: 204 });
     }
+
+    const recordingUrl =
+      callStatus === "ended" &&
+      typeof call.recording_url === "string" &&
+      call.recording_url.trim() !== ""
+        ? call.recording_url.trim()
+        : undefined;
 
     await ctx.runMutation(internal.liveVoiceCall.ingestRetellSnapshot, {
       retellCallId: callId,
@@ -88,7 +192,21 @@ http.route({
           : undefined,
       endTimestamp:
         typeof call.end_timestamp === "number" ? call.end_timestamp : undefined,
+      recordingUrl,
     });
+
+    const toolResults = extractToolResultsFromRetellCall(call);
+    if (toolResults.length > 0) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.retellToolEvents.ingestToolResults,
+        {
+          taskId,
+          workerId,
+          toolResults,
+        },
+      );
+    }
 
     return new Response(null, { status: 204 });
   }),
@@ -168,6 +286,77 @@ http.route({
         typeof body.appendLog === "string" ? body.appendLog : undefined,
     });
 
+    return new Response(null, { status: 204 });
+  }),
+});
+
+/**
+ * P8.4 — Twilio (& compatible) inbound SMS: STOP / START keywords.
+ * Configure Twilio webhook URL to this path on your Convex HTTP domain.
+ */
+http.route({
+  path: "/twilio/sms/inbound",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+    let params: Record<string, string>;
+    try {
+      const fd = await request.formData();
+      params = twilioFormToRecord(fd);
+    } catch {
+      return new Response("Bad form body", { status: 400 });
+    }
+    const url = request.url.split("#")[0];
+    const sig = request.headers.get("X-Twilio-Signature");
+    if (authToken) {
+      const ok = await verifyTwilioSignature(authToken, sig, url, params);
+      if (!ok) {
+        return new Response("Invalid Twilio signature", { status: 403 });
+      }
+    }
+    const body = (params.Body ?? "").trim();
+    const from = params.From ?? "";
+    const to = params.To ?? "";
+    if (body && from && to) {
+      await ctx.runMutation(internal.compliance.processInboundSmsKeywords, {
+        fromRaw: from,
+        ourNumberRaw: to,
+        body,
+      });
+    }
+    return new Response(
+      '<?xml version="1.0" encoding="UTF-8"?><Response></Response>',
+      {
+        status: 200,
+        headers: { "Content-Type": "text/xml" },
+      },
+    );
+  }),
+});
+
+/** P8.4 — Telnyx inbound (JSON). Set Messaging webhook + optional x-compliance-secret. */
+http.route({
+  path: "/telnyx/sms/inbound",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const secret = process.env.TELNYX_INBOUND_SECRET?.trim();
+    if (secret && request.headers.get("x-compliance-secret") !== secret) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      return new Response("Bad JSON", { status: 400 });
+    }
+    const extracted = extractTelnyxInbound(raw);
+    if (extracted) {
+      await ctx.runMutation(internal.compliance.processInboundSmsKeywords, {
+        fromRaw: extracted.from,
+        ourNumberRaw: extracted.to,
+        body: extracted.text,
+      });
+    }
     return new Response(null, { status: 204 });
   }),
 });

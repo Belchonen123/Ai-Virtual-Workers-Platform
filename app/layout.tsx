@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { ConditionalPublicChatbot } from "@/components/public/ConditionalPublicChatbot";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -75,6 +76,9 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full scroll-smooth antialiased`}
     >
       <body className="flex min-h-full flex-col">
+        <Script id="actualizer-theme-boot" strategy="beforeInteractive">
+          {`(function(){try{var k='actualizer-theme',t=localStorage.getItem(k)||'dark',d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();`}
+        </Script>
         <ThemeProvider>
           <ConvexClientProvider>
             {children}

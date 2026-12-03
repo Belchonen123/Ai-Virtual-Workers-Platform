@@ -1,5 +1,6 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
 const jsonObject = v.record(v.string(), v.any());
 
@@ -143,9 +144,11 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const createdAt = Date.now();
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     return await ctx.db.insert("workers", {
       ...args,
       createdAt,
+      workspaceId,
     });
   },
 });

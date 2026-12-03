@@ -10,6 +10,10 @@ import {
   DashboardEmptyState,
   DetailLoadingSkeleton,
 } from "@/components/dashboard/dashboard-states";
+import {
+  BrowserChromeWithAnimatedCursor,
+  BrowserRunCrmPreview,
+} from "@/components/dashboard/browser-run-demo-viewport";
 import { cn } from "@/lib/utils";
 
 function ReasoningBlock({
@@ -43,14 +47,12 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
     api.tasks.get,
     taskId ? { id: taskId as Id<"tasks"> } : "skip",
   );
-  const worker = useQuery(
-    api.workers.get,
-    task ? { id: task.workerId } : "skip",
+  const expansion = useQuery(
+    api.tasks.expansionData,
+    taskId ? { taskId: taskId as Id<"tasks"> } : "skip",
   );
 
-  const isSimulatedRun = task.triggerSource === "browser_simulation";
-
-  if (session === undefined || task === undefined || worker === undefined) {
+  if (session === undefined || task === undefined) {
     return <DetailLoadingSkeleton />;
   }
 
@@ -90,6 +92,14 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
     session.screenshotUrl?.trim() ||
     null;
 
+  /** Scripted demos use picsum or `browser_simulation`; live runs use real runner screenshots. */
+  const usesDemoPlaceholderViewport =
+    task.triggerSource === "browser_simulation" ||
+    Boolean(
+      frame &&
+        (frame.includes("picsum.photos") || frame.includes("picsum.")),
+    );
+
   const running =
     session.phase !== "completed" &&
     session.phase !== "failed" &&
@@ -100,17 +110,22 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-10">
-      {isSimulatedRun ? (
+      {usesDemoPlaceholderViewport ? (
         <div
           role="note"
           className="rounded-lg border border-primary/25 bg-primary/[0.06] px-4 py-3 text-sm text-foreground"
         >
           <p className="font-medium text-foreground">Product demo mode</p>
           <p className="mt-1 text-muted-foreground leading-relaxed">
-            Screenshots and agent reasoning are simulated for this walkthrough.
-            Production runs stream real Browser Use / Playwright frames into the same
-            UI. Structured rows below still mirror what you&apos;d send to a CRM or
-            data warehouse.
+            The main panel is a live CRM-style view fed by this task (streaming fields
+            now, structured captures when the run finishes). On the right, a stylized
+            portal with a moving pointer is{" "}
+            <strong className="font-medium text-foreground">CSS-only</strong> motion,
+            not a recording API. With{" "}
+            <span className="font-mono text-foreground/90">BROWSER_USE_RUNNER_URL</span>{" "}
+            configured, this page instead shows{" "}
+            <strong className="font-medium text-foreground">real Playwright</strong>{" "}
+            screenshots from your runner.
           </p>
         </div>
       ) : null}
@@ -166,65 +181,124 @@ export function LiveBrowserSession({ taskId }: { taskId: string }) {
       </header>
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <div className="space-y-4 lg:col-span-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Screenshot (per step)
-          </p>
-          <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
-            {frame ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={frame}
-                alt="Latest Browser Use viewport"
-                className="aspect-video w-full bg-background object-contain"
-                width={880}
-                height={520}
+        {usesDemoPlaceholderViewport ? (
+          <>
+            <div className="space-y-4 lg:col-span-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                CRM preview (live fields + captures)
+              </p>
+              <BrowserRunCrmPreview
+                captured={expansion?.captured}
+                session={session}
+                task={task}
+                running={running}
+                loading={expansion === undefined}
               />
-            ) : (
-              <div className="flex aspect-video items-center justify-center px-4 text-center text-sm text-muted-foreground">
-                {running
-                  ? "Waiting for the first screenshot from the runner…"
-                  : "No screenshot for this run."}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Agent reasoning
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ReasoningBlock label="Thinking" text={session.agentThinking} />
-              <ReasoningBlock
-                label="Previous step"
-                text={session.agentEvalPreviousGoal}
-              />
-              <ReasoningBlock label="Memory" text={session.agentMemory} />
-              <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
             </div>
-          </div>
-        </div>
+            <div className="space-y-4 lg:col-span-2">
+              <BrowserChromeWithAnimatedCursor
+                session={session}
+                running={running}
+              />
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Planned actions
+                </p>
+                <pre className="mt-2 max-h-[140px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.interactionSummary?.trim() ||
+                    "Model actions (click, input_text, etc.) appear here each step."}
+                </pre>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Activity log
+                </p>
+                <pre className="mt-2 max-h-[160px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.log || "—"}
+                </pre>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="space-y-4 lg:col-span-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Screenshot (per step)
+              </p>
+              <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20 shadow-sm">
+                {frame ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={frame}
+                    alt="Latest Browser Use viewport"
+                    className="aspect-video w-full bg-background object-contain"
+                    width={880}
+                    height={520}
+                  />
+                ) : (
+                  <div className="flex aspect-video items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                    {running
+                      ? "Waiting for the first screenshot from the runner…"
+                      : "No screenshot for this run."}
+                  </div>
+                )}
+              </div>
 
-        <div className="space-y-4 lg:col-span-2">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Planned actions
-            </p>
-            <pre className="mt-2 max-h-[220px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {session.interactionSummary?.trim() ||
-                "Model actions (click, input_text, etc.) appear here each step."}
-            </pre>
-          </div>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-              Activity log
-            </p>
-            <pre className="mt-2 max-h-[280px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
-              {session.log || "—"}
-            </pre>
+              <div className="space-y-2">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Agent reasoning
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <ReasoningBlock label="Thinking" text={session.agentThinking} />
+                  <ReasoningBlock
+                    label="Previous step"
+                    text={session.agentEvalPreviousGoal}
+                  />
+                  <ReasoningBlock label="Memory" text={session.agentMemory} />
+                  <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 lg:col-span-2">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Planned actions
+                </p>
+                <pre className="mt-2 max-h-[220px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.interactionSummary?.trim() ||
+                    "Model actions (click, input_text, etc.) appear here each step."}
+                </pre>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Activity log
+                </p>
+                <pre className="mt-2 max-h-[280px] overflow-auto rounded-lg border border-border/60 bg-card p-3 text-[11px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+                  {session.log || "—"}
+                </pre>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {usesDemoPlaceholderViewport ? (
+        <div className="space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Agent reasoning
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <ReasoningBlock label="Thinking" text={session.agentThinking} />
+            <ReasoningBlock
+              label="Previous step"
+              text={session.agentEvalPreviousGoal}
+            />
+            <ReasoningBlock label="Memory" text={session.agentMemory} />
+            <ReasoningBlock label="Next goal" text={session.agentNextGoal} />
           </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

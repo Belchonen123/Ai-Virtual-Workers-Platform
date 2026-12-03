@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import { requireApiAuth } from "@/lib/api-auth";
 import type { Id } from "@/convex/_generated/dataModel";
 
 type Body = {
@@ -11,6 +12,11 @@ type Body = {
 
 export async function POST(req: Request) {
   try {
+    const auth = await requireApiAuth(req);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.message }, { status: auth.status });
+    }
+
     const body = (await req.json()) as Body;
     const workerId = body.workerId?.trim();
     const kind = body.kind;

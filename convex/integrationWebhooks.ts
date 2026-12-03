@@ -1,8 +1,91 @@
 "use node";
 
+import { createHmac, randomUUID } from "crypto";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+
+function signBody(secretHex: string, bodyJson: string): string {
+  return createHmac("sha256", Buffer.from(secretHex, "hex"))
+    .update(bodyJson, "utf8")
+    .digest("hex");
+}
+
+export const attemptWebhookDelivery = internalAction({
+  args: { deliveryId: v.id("webhookDeliveries") },
+  handler: async (ctx, { deliveryId }) => {
+    const delivery = await ctx.runQuery(internal.webhookDeliveries.getDeliveryForAttempt, {
+      deliveryId,
+    });
+    if (!delivery) {
+      return;
+    }
+    if (delivery.succeededAt) {
+      return;
+    }
+    if (delivery.abandonedAt) {
+      return;
+    }
+    const now = Date.now();
+    if (delivery.nextAttemptAt != null && delivery.nextAttemptAt > now) {
+      return;
+    }
+
+    const secret = await ctx.runQuery(internal.settings.getOutboundWebhookSecretInternal, {});
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      "X-Webhook-Event": delivery.event,
+      "X-Webhook-Delivery": randomUUID(),
+      "X-Webhook-Timestamp": String(now),
+    };
+    if (secret) {
+      headers["X-Webhook-Signature"] = `sha256=${signBody(secret, delivery.bodyJson)}`;
+    }
+
+    try {
+      const res = await fetch(delivery.url, {
+        method: "POST",
+        headers,
+        body: delivery.bodyJson,
+      });
+      const text = await res.text();
+      if (res.ok) {
+        await ctx.runMutation(internal.webhookDeliveries.applyWebhookAttemptResult, {
+          deliveryId,
+          ok: true,
+          statusCode: res.status,
+        });
+      } else {
+        await ctx.runMutation(internal.webhookDeliveries.applyWebhookAttemptResult, {
+          deliveryId,
+          ok: false,
+          statusCode: res.status,
+          errorMessage: text.slice(0, 2048) || `HTTP ${res.status}`,
+        });
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await ctx.runMutation(internal.webhookDeliveries.applyWebhookAttemptResult, {
+        deliveryId,
+        ok: false,
+        errorMessage: msg.slice(0, 2048),
+      });
+    }
+  },
+});
+
+export const processWebhookRetries = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const due = await ctx.runQuery(internal.webhookDeliveries.listDueRetries, { limit: 50 });
+    for (const row of due) {
+      await ctx.runAction(internal.integrationWebhooks.attemptWebhookDelivery, {
+        deliveryId: row._id,
+      });
+    }
+  },
+});
 
 /**
  * POST JSON to the workspace webhook when tasks finish (success or failure).
@@ -55,14 +138,14 @@ export const deliverTaskEvent = internalAction({
         transcript: task.transcript ?? null,
         errorMessage: task.errorMessage ?? null,
       },
-      capturedData: captured.captured.map((c) => ({
+      capturedData: captured.captured.map((c: Doc<"capturedData">) => ({
         id: c._id,
         kind: c.kind,
         label: c.label ?? null,
         payload: c.payload,
         capturedAt: c.capturedAt,
       })),
-      exceptions: captured.exceptions.map((ex) => ({
+      exceptions: captured.exceptions.map((ex: Doc<"exceptions">) => ({
         id: ex._id,
         severity: ex.severity,
         category: ex.category,
@@ -74,18 +157,15 @@ export const deliverTaskEvent = internalAction({
       })),
     };
 
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        console.warn("Webhook returned", res.status, await res.text());
-      }
-    } catch (e) {
-      console.warn("Webhook delivery failed", e);
-    }
+    await ctx.runMutation(internal.settings.ensureOutboundWebhookSecretInternal, {});
+    const deliveryId = await ctx.runMutation(internal.webhookDeliveries.createDeliveryInternal, {
+      url: parsed.href,
+      event,
+      bodyJson: JSON.stringify(body),
+    });
+    await ctx.scheduler.runAfter(0, internal.integrationWebhooks.attemptWebhookDelivery, {
+      deliveryId,
+    });
   },
 });
 
@@ -153,17 +233,14 @@ export const deliverExceptionEvent = internalAction({
       workerName: worker?.name ?? null,
     };
 
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        console.warn("Exception webhook returned", res.status, await res.text());
-      }
-    } catch (e) {
-      console.warn("Exception webhook delivery failed", e);
-    }
+    await ctx.runMutation(internal.settings.ensureOutboundWebhookSecretInternal, {});
+    const deliveryId = await ctx.runMutation(internal.webhookDeliveries.createDeliveryInternal, {
+      url: parsed.href,
+      event: "exception.created",
+      bodyJson: JSON.stringify(body),
+    });
+    await ctx.scheduler.runAfter(0, internal.integrationWebhooks.attemptWebhookDelivery, {
+      deliveryId,
+    });
   },
 });

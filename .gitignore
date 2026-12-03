@@ -13,6 +13,9 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
+/playwright/.cache/
 
 # next.js
 /.next/
@@ -42,3 +45,30 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
+
+# --- added for GitHub publishing (2026-12-03) ---
+node_modules/
+.next/
+.next-*/
+out/
+dist/
+.env
+.env.*
+!.env.example
+!.env.production.example
+.vercel/
+.convex/
+*.log
+*.pid
+*.tsbuildinfo
+.claude/
+.cursor/
+.codex*/
+.codex-logs/
+EXTERNAL_CODE_REVIEW_BUNDLE.*
+ALL_APP_SOURCE_CODE.txt
+CODE-EXPORT-FOR-REVIEW.txt
+tmp-*
+logs/

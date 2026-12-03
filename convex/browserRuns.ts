@@ -7,6 +7,8 @@ import {
   buildSimulatedStepsFromWorker,
   enrichLegacyCompiledSteps,
 } from "./demoBrowserFlows";
+import { browserQuickRunTaskDescription } from "./browserTaskDescription";
+import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
 /** @internal Seed a browser task in queued state. */
 export const createQueuedBrowserTask = internalMutation({
@@ -15,11 +17,13 @@ export const createQueuedBrowserTask = internalMutation({
     triggerSource: v.string(),
   },
   handler: async (ctx, { workerId, triggerSource }) => {
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "browser",
       status: "queued",
       triggerSource,
+      workspaceId,
     });
   },
 });
@@ -29,6 +33,7 @@ export const createBrowserLiveSession = internalMutation({
   args: { taskId: v.id("tasks"), workerId: v.id("workers") },
   handler: async (ctx, { taskId, workerId }) => {
     const now = Date.now();
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     const existing = await ctx.db
       .query("browserLiveSessions")
       .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
@@ -48,6 +53,7 @@ export const createBrowserLiveSession = internalMutation({
       log: "",
       updatedAt: now,
       createdAt: now,
+      workspaceId,
     });
   },
 });
@@ -171,6 +177,7 @@ export const finalizeBrowserTask = internalMutation({
   },
   handler: async (ctx, { taskId, workerId, success, runLog, errorMessage }) => {
     const now = Date.now();
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     const task = await ctx.db.get(taskId);
     if (!task) {
       return;
@@ -226,6 +233,7 @@ export const finalizeBrowserTask = internalMutation({
             lineCount: runLog.split("\n").length,
           },
           capturedAt: now,
+          workspaceId,
         });
       }
 
@@ -247,6 +255,7 @@ export const finalizeBrowserTask = internalMutation({
               deepLinkExpiresInMin: 15,
             },
             capturedAt: now,
+            workspaceId,
           });
         }
         if (!hasKind("scheduling_slot_analysis")) {
@@ -266,6 +275,7 @@ export const finalizeBrowserTask = internalMutation({
                 "Filtered: in-person cardiology, 14d window, avoid anesthesia hold conflict.",
             },
             capturedAt: now,
+            workspaceId,
           });
         }
       } else if (isDemo && worker?.type === "browser") {
@@ -283,6 +293,7 @@ export const finalizeBrowserTask = internalMutation({
               safeMode: true,
             },
             capturedAt: now,
+            workspaceId,
           });
         }
       }
@@ -302,6 +313,7 @@ export const finalizeBrowserTask = internalMutation({
           title: "Browser task failed",
           errorMessage: errorMessage ?? "Unknown error",
           createdAt: now,
+          workspaceId,
         });
       }
       if (newExceptionId) {
@@ -386,8 +398,13 @@ function stepsFromConfig(
 }
 
 /**
- * Simulated Browser Use run: creates a task, streams placeholder screenshots via Convex,
- * then completes. Replace the simulation loop with a real Browser Use / Playwright SDK call when ready.
+ * Starts a browser demo or API-triggered run.
+ *
+ * When **`BROWSER_USE_RUNNER_URL`** and **`BROWSER_USE_RUNNER_SECRET`** are set on the Convex
+ * deployment, enqueues the same **Browser Use** job as the dashboard (`runBrowserUseJob`): real
+ * Playwright + runner, optional live step ingest via **`BROWSER_LIVE_INGEST_URL`**.
+ *
+ * Otherwise falls back to the scripted simulation (`browser_simulation` trigger) so the UI still works locally.
  */
 export const startSimulatedRun = action({
   args: {
@@ -401,6 +418,44 @@ export const startSimulatedRun = action({
     }
     if (worker.type.toLowerCase() !== "browser") {
       throw new Error("This action is for browser-type workers only.");
+    }
+
+    const runnerUrl = process.env.BROWSER_USE_RUNNER_URL?.trim();
+    const runnerSecret = process.env.BROWSER_USE_RUNNER_SECRET?.trim();
+    if (runnerUrl && runnerSecret) {
+      const taskDescription = browserQuickRunTaskDescription(worker);
+      if (!taskDescription.trim()) {
+        throw new Error(
+          "No browser task text: set naturalLanguageTask or worker description before running.",
+        );
+      }
+      const liveTrigger =
+        triggerSource?.trim() && triggerSource !== "browser_simulation"
+          ? triggerSource.trim()
+          : "browser_use_automation";
+      const taskId: Id<"tasks"> = await ctx.runMutation(
+        internal.tasks.insertBrowserRunTask,
+        {
+          workerId,
+          triggerSource: liveTrigger,
+        },
+      );
+      await ctx.runMutation(internal.browserRuns.createBrowserLiveSession, {
+        taskId,
+        workerId,
+      });
+      await ctx.scheduler.runAfter(
+        0,
+        internal.browserUseAutomation.runBrowserUseJob,
+        {
+          taskId,
+          workerId,
+          taskDescription,
+          maxSteps: 25,
+          headless: true,
+        },
+      );
+      return { taskId, runnerMode: "live" as const };
     }
 
     const taskId: Id<"tasks"> = await ctx.runMutation(
@@ -496,6 +551,6 @@ export const startSimulatedRun = action({
       runLog: log,
     });
 
-    return { taskId };
+    return { taskId, runnerMode: "simulation" as const };
   },
 });

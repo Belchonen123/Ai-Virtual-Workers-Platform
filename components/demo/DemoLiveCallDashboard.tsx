@@ -1,14 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { Mic, PhoneIncoming, Radio } from "lucide-react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
 
 import { CapturedStructuredSection } from "@/components/dashboard/CapturedDataDisplay";
 import { DemoCrmJourneyStrip } from "@/components/demo/DemoCrmJourneyStrip";
 import { buttonVariants } from "@/components/ui/button";
+import { toE164 } from "@/lib/phone";
 import { statusBadgeClassName } from "@/lib/status-badge";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +50,20 @@ function crmPreviewRows(
     }
   }
   return rows;
+}
+
+/** Prefer Claude `structuredFields` when present so CRM preview matches extraction. */
+function captureCrmPreviewRows(
+  row: Doc<"capturedData">,
+  maxRows = 14,
+): { field: string; value: string }[] {
+  const sf = row.structuredFields;
+  if (sf && Object.keys(sf).length > 0) {
+    return Object.entries(sf)
+      .slice(0, maxRows)
+      .map(([field, value]) => ({ field, value }));
+  }
+  return crmPreviewRows(row.payload, maxRows);
 }
 
 type DemoLiveCallDashboardProps = {
@@ -91,6 +107,7 @@ export function DemoLiveCallDashboard({
   });
   const expansion = useQuery(api.tasks.expansionData, { taskId });
   const task = useQuery(api.tasks.get, { id: taskId });
+  const contacts = useQuery(api.contacts.listForTable, { includeDemo: true });
 
   const sync = useAction(api.liveVoiceCallActions.syncRetellCallForLiveView);
   const hangUp = useAction(api.liveVoiceCallActions.hangUpRetellCall);
@@ -126,6 +143,23 @@ export function DemoLiveCallDashboard({
   const latestCaptureId = captures[0]?._id;
   const done = session?.uiPhase === "completed";
 
+  const crmContact = useMemo(() => {
+    if (!done || !visitorPhone.trim() || !contacts?.length) {
+      return null;
+    }
+    const visitorNorm = toE164(visitorPhone);
+    const rawCompact = visitorPhone.trim().replace(/\s+/g, "");
+    return (
+      contacts.find((c) => {
+        if (visitorNorm !== null) {
+          if (c.phoneE164 === visitorNorm) return true;
+          if (toE164(c.phone ?? "") === visitorNorm) return true;
+        }
+        return (c.phone?.replace(/\s+/g, "") ?? "") === rawCompact;
+      }) ?? null
+    );
+  }, [contacts, done, visitorPhone]);
+
   async function onHangUp() {
     setHangUpBusy(true);
     try {
@@ -138,6 +172,49 @@ export function DemoLiveCallDashboard({
   return (
     <div className="space-y-6">
       <DemoCrmJourneyStrip />
+
+      {done ? (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-4 py-4 text-sm dark:bg-emerald-500/[0.09]"
+        >
+          <p className="font-medium text-foreground">
+            Call finished — your CRM is updated
+          </p>
+          <p className="mt-1 text-muted-foreground leading-relaxed">
+            Actualizer creates or updates the contact for{" "}
+            <span className="font-mono text-foreground">{visitorPhone}</span>{" "}
+            when the call completes, links the call log, and attaches transcript /
+            extraction rows. Refresh{" "}
+            <Link
+              className="font-medium text-primary underline-offset-4 hover:underline"
+              href="/crm"
+            >
+              CRM
+            </Link>{" "}
+            if you don&apos;t see them immediately—structured extract may take a
+            few seconds.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link
+              className={cn(buttonVariants({ size: "sm" }))}
+              href="/crm"
+            >
+              Open CRM
+            </Link>
+            {crmContact ? (
+              <Link
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                )}
+                href={`/dashboard/contacts/${crmContact._id}`}
+              >
+                Open contact record
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-b from-card to-muted/20 shadow-lg">
         <div className="border-b border-border/50 bg-muted/30 px-4 py-4 sm:px-6 sm:py-5">
@@ -312,8 +389,10 @@ export function DemoLiveCallDashboard({
                 </h3>
               </div>
               <p className="pl-4 text-xs text-muted-foreground leading-relaxed">
-                Each block is stored in Convex and matches what you&apos;d map to
-                contacts, leads, or custom objects—or POST to your own API.
+                During the call you may see live tool rows; when the call ends we
+                finalize and link everything to your contact in CRM. Each block is
+                stored in Convex and matches what you&apos;d map to leads or custom
+                objects—or POST to your API.
               </p>
             </div>
             <div className="max-h-[min(52vh,560px)] overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
@@ -369,7 +448,9 @@ export function DemoLiveCallDashboard({
                 </div>
               ) : (
                 <ul className="space-y-4">
-                  {captures.map((c) => (
+                  {captures.map((c) => {
+                    const crmRows = captureCrmPreviewRows(c);
+                    return (
                     <li
                       key={c._id}
                       className={cn(
@@ -401,14 +482,14 @@ export function DemoLiveCallDashboard({
                       ) : null}
                       <div className="mt-2 space-y-2">
                         <CapturedStructuredSection row={c} />
-                        {crmPreviewRows(c.payload).length > 0 ? (
+                        {crmRows.length > 0 ? (
                           <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-3 py-2">
                             <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-200/90">
                               CRM-style preview
                             </p>
                             <table className="mt-2 w-full text-left text-[11px]">
                               <tbody>
-                                {crmPreviewRows(c.payload).map((row) => (
+                                {crmRows.map((row) => (
                                   <tr
                                     key={row.field}
                                     className="border-t border-border/40 first:border-0"
@@ -430,7 +511,8 @@ export function DemoLiveCallDashboard({
                         </pre>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>

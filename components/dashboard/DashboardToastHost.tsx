@@ -1,7 +1,8 @@
 "use client";
 
-import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+
+import { useTheme } from "@/components/theme-provider";
 import { Toaster, toast } from "sonner";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -123,12 +124,7 @@ function useDashboardToastSubscriptions() {
 
 export function DashboardToastHost() {
   useDashboardToastSubscriptions();
-  const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const { resolvedTheme, mounted } = useTheme();
 
   const toasterTheme =
     mounted && resolvedTheme === "dark"

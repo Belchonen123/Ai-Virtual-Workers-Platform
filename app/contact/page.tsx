@@ -4,6 +4,11 @@ import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/public/SiteChrome";
 import { ContactUsForm } from "@/components/public/ContactUsForm";
 import { publicPageMeta } from "@/lib/page-metadata";
+import {
+  SITE_CONTACT_PHONE_DISPLAY,
+  SITE_CONTACT_PHONE_E164,
+  SITE_INQUIRIES_EMAIL,
+} from "@/lib/siteContact";
 
 export const metadata: Metadata = publicPageMeta({
   title: "Contact",
@@ -49,6 +54,23 @@ export default function ContactPage() {
             <Link href="/pricing" className="font-medium text-primary underline-offset-4 hover:underline">
               ← Pricing
             </Link>
+          </p>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Prefer to reach us directly? Call{" "}
+            <a
+              href={`tel:${SITE_CONTACT_PHONE_E164}`}
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {SITE_CONTACT_PHONE_DISPLAY}
+            </a>{" "}
+            or email{" "}
+            <a
+              href={`mailto:${SITE_INQUIRIES_EMAIL}`}
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {SITE_INQUIRIES_EMAIL}
+            </a>
+            . Inquiry submissions from this page and our forms are sent to the same address.
           </p>
         </header>
         <Suspense fallback={<ContactFormFallback />}>

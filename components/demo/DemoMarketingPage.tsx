@@ -305,8 +305,9 @@ export function DemoMarketingPage() {
               <code className="rounded bg-muted px-1 py-0.5 text-xs">
                 RETELL_OUTBOUND_FROM_NUMBER
               </code>
-              . Browser demos show the same idea for portal captures—no phone
-              required.
+              . Browser runs use Playwright (Browser Use) against real pages—with the
+              right Convex + runner env, you get live steps and portal captures the
+              same way—no phone required.
             </p>
           </header>
 
@@ -568,7 +569,7 @@ export function DemoMarketingPage() {
                   template.demoWalkthroughBullets.length > 0 ? (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        What this walkthrough simulates
+                        What this Playwright run does
                       </p>
                       <ul className="mt-2 list-inside list-disc space-y-1.5 text-sm text-foreground leading-relaxed">
                         {template.demoWalkthroughBullets.map((line) => (
@@ -585,9 +586,13 @@ export function DemoMarketingPage() {
                   ) : null}
                   {template?.type === "browser" ? (
                     <p className="text-sm text-muted-foreground">
-                      Next you&apos;ll confirm to start a guided browser walkthrough
-                      on this device (no phone call). Captured rows use the same
-                      CRM / webhook pattern as voice.
+                      Next you&apos;ll confirm to start a{" "}
+                      <span className="font-medium text-foreground">
+                        real browser automation
+                      </span>{" "}
+                      run: Playwright drives the session (Browser Use), live steps and
+                      screenshots stream here—same CRM / webhook capture pattern as
+                      voice.
                     </p>
                   ) : (
                     <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3 text-sm leading-relaxed">
@@ -632,7 +637,7 @@ export function DemoMarketingPage() {
                     </h2>
                     <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
                       {template?.type === "browser"
-                        ? "Starting the browser demo will spin up a temporary worker and open the live walkthrough."
+                        ? "We&apos;ll create a temporary browser worker and start a live Playwright run—you&apos;ll watch the real automation on the next screen."
                         : "We&apos;ll place a test call to your number using a fresh demo worker."}
                     </p>
                   </div>
@@ -654,7 +659,7 @@ export function DemoMarketingPage() {
                   </div>
                   <p className="text-sm font-medium text-foreground">
                     {template?.type === "browser"
-                      ? "Start the guided browser walkthrough?"
+                      ? "Start the live Playwright automation?"
                       : "Place the test call now?"}
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -683,7 +688,7 @@ export function DemoMarketingPage() {
                       {busy
                         ? "Starting…"
                         : template?.type === "browser"
-                          ? "Start browser demo"
+                          ? "Start browser run"
                           : "Place test call"}
                     </button>
                   </div>
@@ -773,8 +778,9 @@ export function DemoMarketingPage() {
                   </h2>
                   <p className="mt-2 max-w-2xl text-sm text-muted-foreground leading-relaxed">
                     Five ready-made roles. Voice: we call you, then show transcript +
-                    CRM-ready captures from the same run. Browser: simulated portal
-                    steps with structured rows you&apos;d wire like voice extracts.
+                    CRM-ready captures from the same run. Browser: Playwright executes
+                    a real task (Browser Use); live steps and structured captures match
+                    what you&apos;d wire from voice extracts.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

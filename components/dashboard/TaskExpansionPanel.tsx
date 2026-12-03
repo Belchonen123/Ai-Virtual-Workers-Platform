@@ -1,13 +1,28 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useState } from "react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
+import { Button } from "@/components/ui/button";
 import { statusBadgeClassName } from "@/lib/status-badge";
 import { cn } from "@/lib/utils";
 
 import { CapturedStructuredSection } from "@/components/dashboard/CapturedDataDisplay";
+
+/** Align with failure summaries written in `convex/taskStructuredExtract.ts`. */
+function isRetryableStructuredExtractSummary(summary: string | undefined): boolean {
+  const s = summary?.trim() ?? "";
+  if (!s) return false;
+  const lower = s.toLowerCase();
+  return (
+    s.startsWith("Could not parse") ||
+    s.startsWith("Extraction request failed") ||
+    lower.startsWith("skipped") ||
+    lower.startsWith("structured extraction skipped")
+  );
+}
 
 type TaskExpansionPanelProps = {
   taskId: Id<"tasks">;
@@ -29,6 +44,8 @@ export function TaskExpansionPanel({
   errorMessage,
 }: TaskExpansionPanelProps) {
   const data = useQuery(api.tasks.expansionData, { taskId });
+  const triggerExtract = useMutation(api.tasks.triggerStructuredExtraction);
+  const [retryBusy, setRetryBusy] = useState(false);
 
   const capturedSorted =
     data?.captured
@@ -88,17 +105,38 @@ export function TaskExpansionPanel({
                   {doc.label ? (
                     <span className="text-xs text-muted-foreground">· {doc.label}</span>
                   ) : null}
-                  {doc.sourceUrl ? (
-                    <a
-                      href={doc.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="ml-auto truncate text-xs text-primary underline-offset-2 hover:underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      Source
-                    </a>
-                  ) : null}
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    {doc.kind === "task_structured_extract" &&
+                    isRetryableStructuredExtractSummary(doc.extractionSummary) ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        disabled={retryBusy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRetryBusy(true);
+                          void triggerExtract({ taskId })
+                            .catch(() => {})
+                            .finally(() => setRetryBusy(false));
+                        }}
+                      >
+                        {retryBusy ? "Scheduling…" : "Retry extraction"}
+                      </Button>
+                    ) : null}
+                    {doc.sourceUrl ? (
+                      <a
+                        href={doc.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-xs text-primary underline-offset-2 hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Source
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="mt-2 space-y-2">
                   <CapturedStructuredSection row={doc} />

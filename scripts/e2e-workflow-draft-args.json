@@ -1,0 +1,3 @@
+{
+  "description": "When a homecare lead books a call, send them an SMS confirming, then a day before the appointment send a reminder email and SMS. If they no-show the appointment, tag them 'no_show' and create a follow-up to call them in 3 days."
+}

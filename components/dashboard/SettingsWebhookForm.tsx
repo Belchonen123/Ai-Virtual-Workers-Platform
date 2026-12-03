@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -13,13 +13,12 @@ const fieldClass =
 
 export function SettingsWebhookForm() {
   const saved = useQuery(api.settings.getOutboundWebhookUrl);
+  const secret = useQuery(api.settings.getOutboundWebhookSecret);
   const setUrl = useMutation(api.settings.setOutboundWebhookUrl);
-  const [value, setValue] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (saved !== undefined) setValue(saved);
-  }, [saved]);
+  const value = draft ?? saved ?? "";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -27,6 +26,7 @@ export function SettingsWebhookForm() {
     try {
       await setUrl({ url: value });
       toast.success("Webhook URL saved");
+      setDraft(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save");
     } finally {
@@ -34,7 +34,7 @@ export function SettingsWebhookForm() {
     }
   }
 
-  if (saved === undefined) {
+  if (saved === undefined || secret === undefined) {
     return (
       <div className="h-24 animate-pulse rounded-lg border border-border/50 bg-muted/30" />
     );
@@ -54,7 +54,11 @@ export function SettingsWebhookForm() {
           <a href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
             /settings
           </a>{" "}
-          page. Signing and auth are planned—keep the URL private.
+          page. Each request includes an{" "}
+          <code className="rounded bg-muted px-1 text-xs">X-Webhook-Signature</code>{" "}
+          HMAC-SHA256 of the raw body (hex, prefixed with{" "}
+          <code className="rounded bg-muted px-1 text-xs">sha256=</code>
+          ). Keep the URL and signing secret private.
         </p>
       </div>
       <div className="space-y-1.5">
@@ -66,11 +70,46 @@ export function SettingsWebhookForm() {
           name="webhookUrl"
           type="url"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => setDraft(e.target.value)}
           placeholder="https://example.com/hooks/actualizer"
           className={cn(fieldClass, "h-10 font-mono text-[13px]")}
           autoComplete="off"
         />
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="webhook-secret" className="text-sm font-medium text-foreground">
+          Signing secret
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="webhook-secret"
+            name="webhookSecret"
+            readOnly
+            value={secret}
+            placeholder="Save a non-empty webhook URL to generate a secret"
+            className={cn(fieldClass, "h-10 flex-1 font-mono text-[12px] text-muted-foreground")}
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            className={cn(buttonVariants({ variant: "outline" }), "h-10 shrink-0 px-3")}
+            disabled={!secret}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(secret);
+                toast.success("Secret copied");
+              } catch {
+                toast.error("Could not copy");
+              }
+            }}
+          >
+            Copy
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          A 32-byte random secret (hex) is created the first time you save a webhook URL. Verify
+          payloads with HMAC-SHA256 using the raw JSON body.
+        </p>
       </div>
       <div className="flex justify-end">
         <button type="submit" disabled={saving} className={cn(buttonVariants())}>

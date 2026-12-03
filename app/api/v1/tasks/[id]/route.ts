@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { convexServer } from "@/lib/convex-server";
 import { api } from "@/convex/_generated/api";
+import { requireApiAuth } from "@/lib/api-auth";
 import type { Id } from "@/convex/_generated/dataModel";
 
 type Params = { params: Promise<{ id: string }> };
@@ -11,6 +12,11 @@ type Params = { params: Promise<{ id: string }> };
  */
 export async function GET(req: Request, { params }: Params) {
   try {
+    const auth = await requireApiAuth(req);
+    if (!auth.ok) {
+      return NextResponse.json({ error: auth.message }, { status: auth.status });
+    }
+
     const { id } = await params;
     const { searchParams } = new URL(req.url);
     const expand =
