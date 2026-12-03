@@ -5,9 +5,9 @@ import Retell from "retell-sdk";
 import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { api, internal } from "./_generated/api";
+import { pickModel } from "../lib/ai-models";
 
 const DEFAULT_RETELL_VOICE = "retell-Cimo";
-const DEFAULT_CLAUDE_MODEL = "claude-sonnet-4-20250514";
 
 const CLAUDE_SYSTEM = `You are assisting an ops platform that builds Retell AI phone agents.
 Given a worker's plain-English job description, produce configuration for Retell's "Retell LLM" response engine.
@@ -81,7 +81,7 @@ export const createAgentFromWorkerDescription = action({
     const anthropicKey = requireEnv("ANTHROPIC_API_KEY");
     const retellKey = requireEnv("RETELL_API_KEY");
     const model =
-      process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL;
+      pickModel("quality", process.env.ANTHROPIC_MODEL);
     const voiceId =
       process.env.RETELL_DEFAULT_VOICE_ID?.trim() || DEFAULT_RETELL_VOICE;
 
@@ -94,7 +94,7 @@ export const createAgentFromWorkerDescription = action({
 
     const msg = await anthropic.messages.create({
       model,
-      max_tokens: 4096,
+      max_tokens: 12_000,
       messages: [
         {
           role: "user",

@@ -229,8 +229,7 @@ export function DashboardCharts() {
               Call analytics
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              Window uses each call&apos;s end / start / created time (UTC). One
-              query per range change.
+              Calls in the selected period. Times are in UTC.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

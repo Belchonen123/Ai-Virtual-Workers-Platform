@@ -2,7 +2,8 @@
 
 /**
  * Email the site owner when a lead or form submission arrives (Resend).
- * Requires RESEND_API_KEY and RESEND_DEFAULT_FROM on the Convex deployment.
+ * Requires RESEND_API_KEY on the Convex deployment. RESEND_DEFAULT_FROM is
+ * optional: set it once a sending domain is verified in Resend.
  */
 import { Resend } from "resend";
 import { v } from "convex/values";
@@ -17,11 +18,15 @@ export const sendInquiryEmail = internalAction({
   handler: async (_ctx, { subject, textBody }) => {
     const to =
       process.env.INQUIRY_NOTIFICATION_EMAIL?.trim() || SITE_INQUIRIES_EMAIL;
-    const from = process.env.RESEND_DEFAULT_FROM?.trim();
+    // Without a verified sending domain, Resend still delivers from its shared
+    // address to the account owner, so inquiries are not silently dropped.
+    const from =
+      process.env.RESEND_DEFAULT_FROM?.trim() ||
+      "Actualizer inquiries <onboarding@resend.dev>";
     const apiKey = process.env.RESEND_API_KEY?.trim();
-    if (!apiKey || !from) {
+    if (!apiKey) {
       console.warn(
-        "[inquiryNotifications] RESEND_API_KEY or RESEND_DEFAULT_FROM missing; skipping owner email.",
+        "[inquiryNotifications] RESEND_API_KEY missing; the inquiry was saved but no email was sent.",
       );
       return { ok: false as const, reason: "resend_not_configured" as const };
     }

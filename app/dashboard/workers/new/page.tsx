@@ -25,7 +25,7 @@ export default function NewWorkerPage() {
       <DashboardEmptyState
         className="py-6"
         title="Form coming soon"
-        description="Use Create New Worker on the Workers list, or insert records via Convex until this flow ships."
+        description="Use New worker on the Workers list, or insert records via Convex until this flow ships."
         action={
           <Link
             href="/dashboard/workers"

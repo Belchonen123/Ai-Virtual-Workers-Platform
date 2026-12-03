@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAction, useQuery } from "convex/react";
+
+import { ShowDemoDataToggle } from "@/components/dashboard/ShowDemoDataToggle";
+import { useShowDemoDataPreference } from "@/hooks/useShowDemoDataPreference";
+import { splitDemoWorkers } from "@/lib/demo-workers";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -42,6 +46,7 @@ export function WorkersGrid({
   const [runningWorkerId, setRunningWorkerId] = useState<Id<"workers"> | null>(
     null,
   );
+  const { includeDemo, setIncludeDemo } = useShowDemoDataPreference();
 
   if (rows === undefined) {
     return (
@@ -159,9 +164,29 @@ export function WorkersGrid({
     });
   }
 
+  const { own, demo } = splitDemoWorkers(rows);
+  // With only demo workers there is nothing else to show, so show them.
+  const showDemo = includeDemo || own.length === 0;
+  const visibleRows = showDemo ? rows : own;
+
   return (
+    <div className="space-y-3">
+      {demo.length > 0 && own.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border/60 bg-muted/20 px-3.5 py-2.5">
+          <p className="text-sm text-muted-foreground">
+            {own.length} {own.length === 1 ? "worker" : "workers"}
+            {showDemo
+              ? ` and ${demo.length} from demo runs`
+              : ` · ${demo.length} from demo runs hidden`}
+          </p>
+          <ShowDemoDataToggle
+            includeDemo={includeDemo}
+            onIncludeDemoChange={setIncludeDemo}
+          />
+        </div>
+      ) : null}
     <div className="grid gap-3 motion-safe:transition-opacity motion-safe:duration-200 sm:grid-cols-2 xl:grid-cols-3">
-      {rows.map(({ worker, tasksToday, successRatePercent }) => (
+      {visibleRows.map(({ worker, tasksToday, successRatePercent }) => (
         <div
           key={worker._id}
           className={cn(
@@ -219,9 +244,7 @@ export function WorkersGrid({
               </div>
             </dl>
             <p className="mt-2.5 text-[11px] leading-snug text-muted-foreground">
-              Success rate uses tasks{" "}
-              <span className="font-medium text-foreground/80">completed today</span>{" "}
-              (UTC).
+              Success rate counts tasks finished today (UTC).
             </p>
           </Link>
           <div className="flex justify-end border-t border-border/50 px-3 py-2.5">
@@ -247,6 +270,7 @@ export function WorkersGrid({
           </div>
         </div>
       ))}
+    </div>
     </div>
   );
 }

@@ -24,8 +24,8 @@ export function WorkersPageShell() {
             Workers
           </h1>
           <p className="max-w-xl text-sm leading-snug text-muted-foreground">
-            Monitor AI workers, today&apos;s task volume, and completion
-            quality.
+            Each worker is a job you described. See what it did today, or
+            run it now.
           </p>
         </div>
         <button
@@ -33,7 +33,7 @@ export function WorkersPageShell() {
           className={cn(buttonVariants(), "shrink-0 self-stretch sm:self-auto")}
           onClick={() => setCreateOpen(true)}
         >
-          Create New Worker
+          New worker
         </button>
       </div>
       <WorkersGrid

@@ -6,12 +6,14 @@ import type { ActionCtx } from "./_generated/server";
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { pickModel } from "../lib/ai-models";
 
 const MAX_TOOL_ROUNDS = 5;
-const MODEL =
-  process.env.ANTHROPIC_ASK_AI_MODEL?.trim() ||
-  process.env.ANTHROPIC_MODEL?.trim() ||
-  "claude-sonnet-4-20250514";
+const MODEL = pickModel(
+  "standard",
+  process.env.ANTHROPIC_ASK_AI_MODEL,
+  process.env.ANTHROPIC_MODEL,
+);
 
 export type ToolTraceEntry = {
   name: string;
@@ -323,7 +325,7 @@ export const runAskAi = action({
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       const response = await anthropic.messages.create({
         model: MODEL,
-        max_tokens: 6000,
+        max_tokens: 12_000,
         system: SYSTEM,
         tools: CRM_TOOLS,
         messages,
@@ -378,7 +380,7 @@ export const runAskAi = action({
 
     const response = await anthropic.messages.create({
       model: MODEL,
-      max_tokens: 2000,
+      max_tokens: 6000,
       system:
         SYSTEM +
         "\nTool round cap reached — summarize using prior tool results only.",

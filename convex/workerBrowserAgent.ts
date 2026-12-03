@@ -4,8 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { api, internal } from "./_generated/api";
+import { pickModel } from "../lib/ai-models";
 
-const DEFAULT_MODEL = "claude-sonnet-4-20250514";
 
 const SYSTEM = `You convert plain-English browser automation requests into instructions for the open-source **Browser Use** library (TypeScript/Playwright): a single Agent \`task\` string plus optional metadata.
 
@@ -91,11 +91,11 @@ export const compileInstructionsFromDescription = action({
     }
 
     const anthropic = new Anthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") });
-    const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
+    const model = pickModel("quality", process.env.ANTHROPIC_MODEL);
 
     const msg = await anthropic.messages.create({
       model,
-      max_tokens: 2048,
+      max_tokens: 8000,
       messages: [{ role: "user", content: text }],
       system: SYSTEM,
     });
