@@ -74,6 +74,8 @@ export default defineSchema({
     retellAgentId: v.optional(v.string()),
     /** Browser Use / browser automation settings (JSON object). */
     browserUseConfig: v.optional(jsonObject),
+    /** Notes the worker works from (prices, hours, policies). See also `workerFiles`. */
+    knowledge: v.optional(v.string()),
     /** Unix ms when the worker record was created. */
     createdAt: v.number(),
     /** Unix ms of last run; omitted if never run. */
@@ -83,6 +85,20 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_type", ["type"])
     .index("by_createdAt", ["createdAt"]),
+
+  /** Files uploaded for a worker; `text` is what the worker actually reads. */
+  workerFiles: defineTable({
+    workerId: v.id("workers"),
+    storageId: v.id("_storage"),
+    name: v.string(),
+    size: v.number(),
+    contentType: v.string(),
+    /** processing | ready | failed */
+    status: v.string(),
+    text: v.optional(v.string()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_workerId", ["workerId"]),
 
   tasks: defineTable({
     workerId: v.id("workers"),

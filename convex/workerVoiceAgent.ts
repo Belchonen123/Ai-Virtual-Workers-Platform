@@ -9,12 +9,17 @@ import { pickModel } from "../lib/ai-models";
 
 const DEFAULT_RETELL_VOICE = "retell-Cimo";
 
+import { VOICE_REFERENCE_CHARS } from "../lib/worker-knowledge";
 const CLAUDE_SYSTEM = `You are assisting an ops platform that builds Retell AI phone agents.
 Given a worker's plain-English job description, produce configuration for Retell's "Retell LLM" response engine.
 
 Return ONLY a single JSON object (no markdown fences, no commentary) with:
 - "general_prompt" (string, required): the full system prompt Retell will use for the voice agent. Include role, goals, tone, what to collect or explain, compliance-safe behavior, and when to end or escalate. Be specific and actionable.
-- "begin_message" (string, optional): one short opening line the agent should speak first (under ~200 characters). Omit if the description says the agent should wait for the caller.`;
+- "begin_message" (string, optional): one short opening line the agent should speak first (under ~200 characters). Omit if the description says the agent should wait for the caller.
+
+If "referenceMaterial" is present, it is what the business has given this worker to work from (prices, hours, policies, product details). End general_prompt with a "Reference" section that carries over every fact the agent may need, worded for speaking aloud. Tell the agent to answer factual questions only from that section, and to say it will have someone confirm when the answer is not there. Never invent prices, availability or policies.
+
+If the agent agrees a meeting time or promises to send something, it must say the day, the time and what will be sent out loud and get a clear yes, because follow-up steps run from the call transcript.`;
 
 function parseRetellConfigJson(text: string): {
   general_prompt: string;
@@ -86,10 +91,15 @@ export const createAgentFromWorkerDescription = action({
       process.env.RETELL_DEFAULT_VOICE_ID?.trim() || DEFAULT_RETELL_VOICE;
 
     const anthropic = new Anthropic({ apiKey: anthropicKey });
+    const referenceMaterial = await ctx.runQuery(internal.workerKnowledge.referenceForWorker, {
+      workerId,
+      maxChars: VOICE_REFERENCE_CHARS,
+    });
     const userPayload = {
       workerName: worker.name,
       workerType: worker.type,
       description,
+      ...(referenceMaterial ? { referenceMaterial } : {}),
     };
 
     const msg = await anthropic.messages.create({

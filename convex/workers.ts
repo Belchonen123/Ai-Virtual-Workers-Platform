@@ -173,3 +173,33 @@ export const updateBrowserTaskBrief = mutation({
     });
   },
 });
+
+/** Rename a worker or change what it does. A changed description rebuilds the phone agent on the next call. */
+export const update = mutation({
+  args: {
+    id: v.id("workers"),
+    name: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
+  handler: async (ctx, { id, name, description }) => {
+    const worker = await ctx.db.get(id);
+    if (!worker) {
+      throw new Error("Worker not found");
+    }
+    const patch: { name?: string; description?: string; retellAgentId?: undefined } = {};
+    const nextName = name?.trim();
+    if (nextName && nextName !== worker.name) {
+      patch.name = nextName.slice(0, 120);
+    }
+    const nextDescription = description?.trim();
+    if (nextDescription && nextDescription !== worker.description) {
+      patch.description = nextDescription.slice(0, 8000);
+      if (worker.retellAgentId) {
+        patch.retellAgentId = undefined;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(id, patch);
+    }
+  },
+});

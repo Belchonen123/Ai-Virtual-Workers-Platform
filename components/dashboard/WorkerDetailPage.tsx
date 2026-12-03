@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkerKnowledgeCard } from "@/components/dashboard/WorkerKnowledgeCard";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
@@ -508,6 +509,8 @@ export function WorkerDetailPage({ workerId }: WorkerDetailPageProps) {
         </div>
         <p className="text-sm text-muted-foreground capitalize">{worker.type}</p>
       </header>
+      <WorkerKnowledgeCard key={worker._id} worker={worker} />
+
       <WorkerDetailTabs worker={worker} />
       {isVoiceWorker ? (
         <TestRunVoiceDialog

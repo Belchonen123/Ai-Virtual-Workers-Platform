@@ -16,6 +16,8 @@ import {
   type CloudRun,
 } from "../lib/browser-use-cloud";
 
+import { BROWSER_REFERENCE_CHARS, withReference } from "../lib/worker-knowledge";
+
 const CLOUD_POLL_MS = 5_000;
 const CLOUD_MAX_POLLS = 120; // about 10 minutes
 
@@ -261,7 +263,13 @@ export const runBrowserUseJob = internalAction({
     const cloudKey = browserUseCloudKey();
     if (cloudKey) {
       try {
-        const runId = await createCloudRun(cloudKey, { task: cloudTask(args.taskDescription) });
+        const reference = await ctx.runQuery(internal.workerKnowledge.referenceForWorker, {
+          workerId: args.workerId,
+          maxChars: BROWSER_REFERENCE_CHARS,
+        });
+        const runId = await createCloudRun(cloudKey, {
+          task: cloudTask(withReference(args.taskDescription, reference)),
+        });
         await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
           taskId: args.taskId,
           phase: "running",
