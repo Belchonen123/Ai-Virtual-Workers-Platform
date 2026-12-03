@@ -85,6 +85,13 @@ describe("parseFollowUpPlan", () => {
     expect(plan.callbackLocal).toBe("");
     expect(plan.callbackNote).toBe("Send quote");
   });
+  it("ignores a sentence of working-out before the JSON", () => {
+    const plan = parseFollowUpPlan(
+      'Now is Thu 2026-12-03, so "this Thursday" is 2026-12-10.\n\n{"promised":false,"appointmentLocal":"2026-12-10T11:00","recipientEmail":"sam@example.com"}\nDone.',
+    );
+    expect(plan.appointmentLocal).toBe("2026-12-10T11:00");
+    expect(plan.recipientEmail).toBe("sam@example.com");
+  });
   it("treats anything but true as not promised", () => {
     expect(parseFollowUpPlan('{"promised":"yes"}').promised).toBe(false);
   });

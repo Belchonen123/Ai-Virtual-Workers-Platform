@@ -254,3 +254,58 @@ export const callerWorkspaceIdInternal = internalQuery({
   args: {},
   handler: async (ctx) => await callerWorkspaceId(ctx),
 });
+
+const WEEKDAYS_9_TO_5 = {
+  mon: [{ start: "09:00", end: "17:00" }],
+  tue: [{ start: "09:00", end: "17:00" }],
+  wed: [{ start: "09:00", end: "17:00" }],
+  thu: [{ start: "09:00", end: "17:00" }],
+  fri: [{ start: "09:00", end: "17:00" }],
+};
+
+/**
+ * Gives the caller's workspace what it needs to work out of the box. Today that is
+ * one calendar, so a time agreed on a call has somewhere to land. Safe to call on
+ * every visit: it does nothing once the calendar exists.
+ */
+export const ensureDefaults = mutation({
+  args: { timeZone: v.optional(v.string()) },
+  handler: async (ctx, { timeZone }) => {
+    const workspaceId = await getOrCreateCallerWorkspaceId(ctx);
+    const existing = await ctx.db
+      .query("calendars")
+      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+      .first();
+    if (existing) {
+      return { created: false };
+    }
+    const identity = await ctx.auth.getUserIdentity();
+    const email = identity?.email?.trim().toLowerCase() || "owner@example.com";
+    let zone = "America/New_York";
+    if (timeZone) {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone });
+        zone = timeZone;
+      } catch {
+        /* keep the default */
+      }
+    }
+    const now = Date.now();
+    await ctx.db.insert("calendars", {
+      workspaceId,
+      name: "Appointments",
+      slug: `appointments-${workspaceId.slice(-8).toLowerCase()}`,
+      ownerName: identity?.name?.trim() || email.split("@")[0],
+      ownerEmail: email,
+      timezone: zone,
+      slotDurationMinutes: 30,
+      bufferMinutes: 0,
+      minNoticeMinutes: 60,
+      maxAdvanceDays: 60,
+      availability: WEEKDAYS_9_TO_5,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { created: true };
+  },
+});
