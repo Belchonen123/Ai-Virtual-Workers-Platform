@@ -146,19 +146,19 @@ function callLogAction(log: Doc<"callLogs">): {
     if (log.summary && /\bintake\b/i.test(log.summary)) {
       return { action: "completed an intake call", tone: "success" };
     }
-    return { action: `completed a ${dir} call`, tone: "success" };
+    return { action: `completed an ${dir} call`, tone: "success" };
   }
   if (disp === "no_answer") {
-    return { action: `had no answer on a ${dir} call`, tone: "neutral" };
+    return { action: `had no answer on an ${dir} call`, tone: "neutral" };
   }
   if (disp === "voicemail") {
-    return { action: `reached voicemail on a ${dir} call`, tone: "neutral" };
+    return { action: `reached voicemail on an ${dir} call`, tone: "neutral" };
   }
   if (disp === "failed") {
     return { action: `${dir} call failed`, tone: "warning" };
   }
   return {
-    action: `updated a ${dir} call (${log.disposition})`,
+    action: `logged an ${dir} call (${String(log.disposition ?? "no outcome").replace(/_/g, " ")})`,
     tone: "neutral",
   };
 }

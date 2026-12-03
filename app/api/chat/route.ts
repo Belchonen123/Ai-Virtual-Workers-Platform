@@ -5,11 +5,15 @@ import {
   MAX_CHAT_BODY_CHARS,
   parseChatRequest,
 } from "@/lib/chat-request";
+import { LOW_EFFORT, pickModel } from "@/lib/ai-models";
 import { getSiteOrigin } from "@/lib/site-config";
 
-const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514";
-/** Keeps widget replies tight; model also gets brevity rules in the system prompt. */
-const MAX_OUTPUT_TOKENS = 640;
+const MODEL = pickModel("standard", process.env.ANTHROPIC_MODEL);
+/**
+ * Room for a short reply plus the brief thinking that precedes it. Reply length
+ * itself is set by the brevity rules in the system prompt.
+ */
+const MAX_OUTPUT_TOKENS = 1500;
 
 function buildSystemPrompt(): string {
   const o = getSiteOrigin();
@@ -98,6 +102,7 @@ export async function POST(req: Request) {
     const res = await anthropic.messages.create({
       model: MODEL,
       max_tokens: MAX_OUTPUT_TOKENS,
+      output_config: LOW_EFFORT,
       system: buildSystemPrompt(),
       messages: parsed.messages,
     });

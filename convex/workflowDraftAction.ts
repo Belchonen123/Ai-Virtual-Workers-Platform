@@ -9,11 +9,13 @@ import { action } from "./_generated/server";
 import { LINEAR_WORKFLOW_STEP_KINDS } from "../lib/workflowStepDescriptors";
 import { WORKFLOW_TRIGGER_OPTIONS } from "../lib/workflowTriggerCatalog";
 import { validateWorkflowDraft } from "../lib/validateWorkflowDraft";
+import { pickModel } from "../lib/ai-models";
 
-const MODEL =
-  process.env.ANTHROPIC_WORKFLOW_DRAFT_MODEL?.trim() ||
-  process.env.ANTHROPIC_MODEL?.trim() ||
-  "claude-sonnet-4-20250514";
+const MODEL = pickModel(
+  "quality",
+  process.env.ANTHROPIC_WORKFLOW_DRAFT_MODEL,
+  process.env.ANTHROPIC_MODEL,
+);
 
 const MAX_DESC = 12_000;
 
@@ -105,7 +107,7 @@ export const draftWorkflowFromDescription = action({
     try {
       const msg = await anthropic.messages.create({
         model: MODEL,
-        max_tokens: 8_192,
+        max_tokens: 16_000,
         system: buildSystemPrompt(),
         messages: [
           {

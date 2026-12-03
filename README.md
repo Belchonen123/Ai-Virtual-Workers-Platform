@@ -52,7 +52,6 @@ Only `NEXT_PUBLIC_CONVEX_URL` is needed to load the app. Voice calls need the Re
 | `npm run lint` | ESLint |
 | `npm test` | Unit tests (Vitest) |
 | `npx tsc --noEmit` | Type-check |
-| `npm run test:e2e` | Playwright tests (needs a running Convex dev deployment) |
 
 ## Before putting real data in it
 

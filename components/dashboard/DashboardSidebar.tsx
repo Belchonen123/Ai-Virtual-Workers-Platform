@@ -74,16 +74,20 @@ type NavSection = {
   items: readonly NavItem[];
 };
 
+/**
+ * Ordered by how the product is used: the workers and what they did come
+ * first, then what feeds them, then the CRM they write into.
+ */
 const navSections = [
   {
-    id: "overview",
-    label: "Overview",
-    icon: LayoutDashboard,
+    id: "workers",
+    label: "Workers",
+    icon: Users,
     items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { href: "/dashboard/exec", label: "Executive", icon: LineChart },
-      { href: "/dashboard/reports/funnel", label: "Funnel", icon: Filter },
-      { href: "/dashboard/reports/sources", label: "Sources", icon: PieChartIcon },
+      { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+      { href: "/dashboard/workers", label: "Workers", icon: Users },
+      { href: "/dashboard/tasks", label: "Tasks", icon: CheckSquare },
+      { href: "/dashboard/exceptions", label: "Needs review", icon: AlertTriangle },
     ],
   },
   {
@@ -94,8 +98,6 @@ const navSections = [
       { href: "/dashboard/workflows", label: "Workflows", icon: GitBranch },
       { href: "/dashboard/sequences", label: "Sequences", icon: ListOrdered },
       { href: "/dashboard/calendars", label: "Calendars", icon: Calendar },
-      { href: "/dashboard/workers", label: "Workers", icon: Users },
-      { href: "/dashboard/tasks", label: "Tasks", icon: CheckSquare },
     ],
   },
   {
@@ -103,31 +105,40 @@ const navSections = [
     label: "CRM",
     icon: FolderKanban,
     items: [
-      { href: "/dashboard/crm", label: "Pipeline", icon: FolderKanban },
+      { href: "/dashboard/inbox", label: "Inbox", icon: Mail },
       { href: "/dashboard/contacts", label: "Contacts", icon: Contact },
       { href: "/dashboard/customers", label: "Customers", icon: Building2 },
+      { href: "/dashboard/crm", label: "Pipeline", icon: FolderKanban },
       { href: "/dashboard/deals", label: "Deals", icon: Handshake },
-      { href: "/dashboard/inbox", label: "Inbox", icon: Mail },
       { href: "/dashboard/tags", label: "Tags", icon: Tags },
     ],
   },
   {
-    id: "growth",
-    label: "Growth",
+    id: "outreach",
+    label: "Outreach",
     icon: Megaphone,
     items: [
       { href: "/dashboard/campaigns", label: "Campaigns", icon: Megaphone },
-      { href: "/dashboard/pages", label: "Pages", icon: FileText },
-      { href: "/dashboard/templates", label: "Templates", icon: LayoutTemplate },
+      { href: "/dashboard/pages", label: "Landing pages", icon: FileText },
+      { href: "/dashboard/templates", label: "Message templates", icon: LayoutTemplate },
       { href: "/dashboard/documents", label: "Documents", icon: FileText },
     ],
   },
   {
-    id: "admin",
-    label: "Admin",
+    id: "reports",
+    label: "Reports",
     icon: BarChart3,
     items: [
-      { href: "/dashboard/exceptions", label: "Exceptions", icon: AlertTriangle },
+      { href: "/dashboard/exec", label: "Summary", icon: LineChart },
+      { href: "/dashboard/reports/funnel", label: "Funnel", icon: Filter },
+      { href: "/dashboard/reports/sources", label: "Lead sources", icon: PieChartIcon },
+    ],
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: Settings,
+    items: [
       { href: "/dashboard/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -558,9 +569,10 @@ export function DashboardSidebar() {
     try {
       const storedSections = localStorage.getItem(SECTION_STORAGE_KEY);
       const storedCollapsed = localStorage.getItem(STORAGE_KEY) === "1";
+      // First visit: show the core section open so the product is visible.
       const parsedSections = storedSections
         ? (JSON.parse(storedSections) as Record<string, boolean>)
-        : {};
+        : { workers: true };
       queueMicrotask(() => {
         setCollapsed(storedCollapsed);
         setOpenSections(parsedSections);

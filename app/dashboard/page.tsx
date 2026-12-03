@@ -16,11 +16,10 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-7xl space-y-8">
       <header className="border-b border-border/45 pb-6 dark:border-border/35">
         <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
-          Dashboard
+          Overview
         </h1>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground md:text-[0.9375rem]">
-          At-a-glance metrics for today&apos;s runs, quality, escalations, and
-          your worker pool.
+          What your workers did today, and anything that needs a person.
         </p>
       </header>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] lg:items-start lg:gap-8">

@@ -4,8 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
+import { LOW_EFFORT, pickModel } from "../lib/ai-models";
 
-const DEFAULT_MODEL = "claude-sonnet-4-20250514";
 const MAX_SOURCE_CHARS = 52_000;
 
 export const EXTRACT_DISPOSITION_WHITELIST = [
@@ -156,18 +156,20 @@ Rules:
 - Do NOT copy bracketed placeholders from a worker prompt (e.g. [Patient's Full Name]); only use text the user or agent actually said in the transcript.
 - For failed tasks, capture partial facts and reflect failure in summary and disposition.`;
 
-    const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
+    const model = pickModel("standard", process.env.ANTHROPIC_MODEL);
     const anthropic = new Anthropic({ apiKey });
 
     let text = "";
     try {
       const msg = await anthropic.messages.create({
         model,
-        max_tokens: 1200,
+        max_tokens: 4000,
+        output_config: LOW_EFFORT,
         system,
         messages: [{ role: "user", content: source }],
       });
-      const block = msg.content[0];
+      // The reply can open with a thinking block, so look for the text block.
+      const block = msg.content.find((b) => b.type === "text");
       text = block?.type === "text" ? block.text : "";
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

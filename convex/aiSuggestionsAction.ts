@@ -5,10 +5,9 @@ import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { LOW_EFFORT, pickModel } from "../lib/ai-models";
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
-const HAIKU_MODEL = "claude-3-5-haiku-20241022";
-const SONNET_MODEL = "claude-sonnet-4-20250514";
 
 type SuggestionPayload = {
   action:
@@ -135,8 +134,8 @@ export const generateNextBestAction = action({
     const model: string =
       bundle.preferSonnet ||
       process.env.ANTHROPIC_NEXT_ACTION_MODEL === "sonnet"
-        ? process.env.ANTHROPIC_MODEL?.trim() || SONNET_MODEL
-        : process.env.ANTHROPIC_NEXT_ACTION_MODEL?.trim() || HAIKU_MODEL;
+        ? pickModel("standard", process.env.ANTHROPIC_MODEL)
+        : pickModel("fast", process.env.ANTHROPIC_NEXT_ACTION_MODEL);
 
     const system = `You are a CRM assistant suggesting the single best next action for a sales/ops rep.
 
@@ -167,7 +166,8 @@ ${bundle.contextText}
     const anthropic = new Anthropic({ apiKey });
     const msg = await anthropic.messages.create({
       model,
-      max_tokens: 1024,
+      max_tokens: 3000,
+      output_config: LOW_EFFORT,
       system,
       messages: [{ role: "user", content: user }],
     });

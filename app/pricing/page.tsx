@@ -68,22 +68,15 @@ export default function PricingPage() {
             title="Simple tiers, serious automation"
             description={
               <>
-                Three options: prove value with one worker, run a small fleet,
-                or go unlimited with custom integrations and enterprise support.{" "}
-                <strong className="font-medium text-foreground">
-                  Auth and billing are next
-                </strong>
-                —today, every plan uses{" "}
+                Start with one worker, grow to a small fleet, or go unlimited
+                with custom integrations. Plans are set up with you directly:
+                pick one and{" "}
                 <Link
                   href="/contact"
                   className="font-medium text-primary underline-offset-4 hover:underline"
                 >
-                  Contact us
-                </Link>{" "}
-                after you pick{" "}
-                <strong className="font-medium text-foreground">
-                  Get started
-                </strong>
+                  tell us about your workflow
+                </Link>
                 .
               </>
             }
@@ -165,7 +158,7 @@ export default function PricingPage() {
           >
             Contact us
           </Link>{" "}
-          or use the in-page assistant on any public site screen.
+          or ask the assistant in the corner of this page.
         </p>
       </main>
       <SiteFooter />
