@@ -15,4 +15,10 @@ crons.interval(
   internal.campaigns.pollScheduledCampaigns,
 );
 
+crons.interval(
+  "close calls whose end-of-call webhook was missed",
+  { minutes: 2 },
+  internal.liveVoiceCallActions.reconcileOpenCalls,
+);
+
 export default crons;

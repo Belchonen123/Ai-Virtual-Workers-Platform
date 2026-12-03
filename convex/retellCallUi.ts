@@ -8,10 +8,15 @@ export function mapRetellToLiveUiPhase(
   callStatus: string,
   transcript: string | null | undefined,
 ): LiveCallUiPhase {
-  if (callStatus === "ended" || callStatus === "error") {
+  // `not_connected` is final: the call was never answered or could not be placed.
+  if (
+    callStatus === "ended" ||
+    callStatus === "error" ||
+    callStatus === "not_connected"
+  ) {
     return "completed";
   }
-  if (callStatus === "registered" || callStatus === "not_connected") {
+  if (callStatus === "registered") {
     return "dialing";
   }
   if (callStatus === "ongoing") {
