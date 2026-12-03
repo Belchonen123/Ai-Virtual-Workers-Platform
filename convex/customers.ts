@@ -1,3 +1,4 @@
+import { promoteStructuredExtractToContact } from "./contactPromotion";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -249,6 +250,18 @@ export const listForTable = query({
 });
 
 /** Minimal rows for pickers / filters — alphabetical by name. */
+/** How many accounts the "Show demo data" switch is currently hiding. */
+export const hiddenDemoCount = query({
+  args: {},
+  handler: async (ctx): Promise<number> => {
+    const customers = await ctx.db.query("customers").collect();
+    const contacts = await ctx.db.query("contacts").collect();
+    return customers.filter((cust) =>
+      customerIsDemoOnlyAccount(cust._id, contacts),
+    ).length;
+  },
+});
+
 export const listForPicker = query({
   args: {},
   handler: async (ctx) => {
@@ -664,5 +677,59 @@ export const backfillCustomerStats = internalMutation({
     for (const c of customers) {
       await recomputeCustomerStats(ctx, c._id);
     }
+  },
+});
+
+/**
+ * One-shot repair: re-apply each contact's latest call extraction, so companies
+ * captured under labels the CRM used to ignore ("Business name") become customer
+ * accounts with their calls rolled up. Safe to run again.
+ */
+export const relinkContactsFromCalls = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const contacts = await ctx.db.query("contacts").collect();
+    let linked = 0;
+    for (const contact of contacts) {
+      if (contact.archived === true) continue;
+      const rows = await ctx.db
+        .query("capturedData")
+        .withIndex("by_contactId_capturedAt", (q) =>
+          q.eq("contactId", contact._id),
+        )
+        .order("desc")
+        .collect();
+      const latest = rows.find(
+        (r) =>
+          r.kind === "task_structured_extract" &&
+          r.taskId &&
+          r.structuredFields &&
+          Object.keys(r.structuredFields).length > 0 &&
+          // A failed run describes the error, not the person.
+          !("Error" in r.structuredFields) &&
+          !("Error detail" in r.structuredFields) &&
+          !("Error code" in r.structuredFields),
+      );
+      if (latest?.taskId && latest.structuredFields) {
+        const log = await ctx.db
+          .query("callLogs")
+          .withIndex("by_taskId", (q) => q.eq("taskId", latest.taskId!))
+          .first();
+        await promoteStructuredExtractToContact(ctx, {
+          contactId: contact._id,
+          structuredFields: latest.structuredFields,
+          summary: latest.extractionSummary ?? contact.lastCallSummary ?? "",
+          disposition: log?.disposition ?? contact.lastCallDisposition ?? "other",
+          taskId: latest.taskId,
+        });
+      }
+      const after = await ctx.db.get(contact._id);
+      if (after?.customerId && after.customerId !== contact.customerId) linked++;
+    }
+    const customers = await ctx.db.query("customers").collect();
+    for (const c of customers) {
+      await recomputeCustomerStats(ctx, c._id);
+    }
+    return { contacts: contacts.length, newlyLinked: linked };
   },
 });

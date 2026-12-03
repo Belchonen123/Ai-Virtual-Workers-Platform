@@ -83,11 +83,37 @@ function statusPill(status: string) {
 export type CustomersTableProps = {
   includeDemo: boolean;
   onRequestNewCustomer?: () => void;
+  onShowDemo?: () => void;
 };
+
+/** Says so when accounts exist but the demo switch is hiding them. */
+function HiddenDemoNote({ onShowDemo }: { onShowDemo?: () => void }) {
+  const hidden = useQuery(api.customers.hiddenDemoCount, {});
+  if (!hidden) {
+    return null;
+  }
+  return (
+    <p className="mb-3 rounded-lg border border-border/60 bg-muted/30 px-4 py-2.5 text-sm text-muted-foreground">
+      {hidden === 1
+        ? "1 account created from demo calls is hidden."
+        : `${hidden} accounts created from demo calls are hidden.`}{" "}
+      {onShowDemo ? (
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2"
+          onClick={onShowDemo}
+        >
+          Show demo data
+        </button>
+      ) : null}
+    </p>
+  );
+}
 
 export function CustomersTable({
   includeDemo,
   onRequestNewCustomer,
+  onShowDemo,
 }: CustomersTableProps) {
   const router = useRouter();
   const rows = useQuery(api.customers.listForTable, { includeDemo });
@@ -96,8 +122,12 @@ export function CustomersTable({
     return <DashboardTableSkeleton rows={8} />;
   }
 
+  const hiddenNote = includeDemo ? null : <HiddenDemoNote onShowDemo={onShowDemo} />;
+
   if (rows.length === 0) {
     return (
+      <>
+      {hiddenNote}
       <DashboardEmptyState
         title="No customers yet"
         description="Create a customer to roll up activity from contacts, call logs, captured data, and exceptions."
@@ -113,10 +143,13 @@ export function CustomersTable({
           ) : undefined
         }
       />
+      </>
     );
   }
 
   return (
+    <>
+    {hiddenNote}
     <div className="overflow-x-auto rounded-lg border border-border/60 motion-safe:transition-shadow motion-safe:duration-200">
       <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
         <thead>
@@ -209,6 +242,7 @@ export function CustomersTable({
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -258,6 +292,7 @@ export function CustomersPageContent() {
       <CustomersTable
         includeDemo={includeDemo}
         onRequestNewCustomer={() => setCreateOpen(true)}
+        onShowDemo={() => setIncludeDemo(true)}
       />
 
       <CreateCustomerDialog open={createOpen} onOpenChange={setCreateOpen} />

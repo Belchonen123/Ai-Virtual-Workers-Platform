@@ -31,7 +31,7 @@ import {
  *     2. If a product list was promised and BROWSER_USE_API_KEY is set, a cloud
  *        browser agent looks up current public listings (pollResearch waits for it).
  *     3. Claude writes the email; it is sent through Resend and filed in the inbox.
- *     4. If Twilio is configured, a short text says the email is on its way.
+ *     4. If Twilio is configured, a short text and/or WhatsApp message says the email is on its way.
  *
  * POST_CALL_FOLLOW_UP_MODE (demo | live | off) defaults to demo: only recipients in
  * POST_CALL_FOLLOW_UP_DEMO_ALLOWLIST are contacted, everything else is drafted and
@@ -273,10 +273,13 @@ export const pollResearch = internalAction({
   },
 });
 
-async function sendSmsViaTwilio(to: string, body: string): Promise<{ ok: boolean; detail: string }> {
+/**
+ * One Twilio message. `from` and `to` are plain E.164 numbers for a text, or
+ * prefixed with `whatsapp:` for WhatsApp (same Messages endpoint).
+ */
+async function sendViaTwilio(from: string, to: string, body: string): Promise<{ ok: boolean; detail: string }> {
   const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
   const token = process.env.TWILIO_AUTH_TOKEN?.trim();
-  const from = process.env.TWILIO_FROM_NUMBER?.trim();
   if (!sid || !token || !from) return { ok: false, detail: "Twilio is not configured." };
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
     method: "POST",
@@ -289,6 +292,25 @@ async function sendSmsViaTwilio(to: string, body: string): Promise<{ ok: boolean
   if (res.ok) return { ok: true, detail: "Sent." };
   const json = (await res.json().catch(() => ({}))) as { message?: string };
   return { ok: false, detail: `Twilio ${res.status}: ${(json.message ?? "rejected").slice(0, 140)}` };
+}
+
+type TwilioChannel = { key: "sms" | "whatsapp"; label: string; from: string; prefix: string };
+
+/** TWILIO_FROM_NUMBER enables texts; TWILIO_WHATSAPP_FROM enables WhatsApp. */
+function twilioChannels(): TwilioChannel[] {
+  const out: TwilioChannel[] = [];
+  const sms = process.env.TWILIO_FROM_NUMBER?.trim();
+  if (sms) out.push({ key: "sms", label: "Text message", from: sms, prefix: "" });
+  const wa = process.env.TWILIO_WHATSAPP_FROM?.trim();
+  if (wa) {
+    out.push({
+      key: "whatsapp",
+      label: "WhatsApp message",
+      from: wa.startsWith("whatsapp:") ? wa : `whatsapp:${wa}`,
+      prefix: "whatsapp:",
+    });
+  }
+  return out;
 }
 
 /** Writes the email, then sends it or holds it, and records the outcome on the task. */
@@ -361,24 +383,32 @@ async function finish(
     fields.Status = "Email sent";
     let summary = `Emailed ${to}: ${subject}`;
 
-    // Optional heads-up by text, to the number that was actually called.
+    // Optional heads-up on the number that was actually called: a text and/or a
+    // WhatsApp message, whichever Twilio senders are configured.
     const phone = normalizePhone(info?.calledNumber);
-    let sms: { ok: boolean; detail: string } | null = null;
-    if (phone && process.env.TWILIO_FROM_NUMBER?.trim()) {
-      const smsDecision = deliveryDecision({ mode: currentMode, allowlist: allowlist(), recipient: phone });
-      sms = smsDecision.send
-        ? await sendSmsViaTwilio(
-            phone,
-            followUpSmsText({
-              recipientName: plan.recipientName,
-              senderName: plan.senderName,
-              senderCompany: plan.senderCompany,
-              demo,
-            }),
-          ).catch((e) => ({ ok: false, detail: e instanceof Error ? e.message : String(e) }))
-        : { ok: false, detail: "Held: number is not on the demo allowlist." };
-      fields["Text heads-up"] = sms.ok ? `Sent to ${phone}` : sms.detail;
-      if (sms.ok) summary += " A text heads-up was sent too.";
+    const channels = twilioChannels();
+    const messages: Record<string, { ok: boolean; detail: string }> = {};
+    if (phone && channels.length > 0) {
+      const allowed = deliveryDecision({ mode: currentMode, allowlist: allowlist(), recipient: phone }).send;
+      const body = followUpSmsText({
+        recipientName: plan.recipientName,
+        senderName: plan.senderName,
+        senderCompany: plan.senderCompany,
+        demo,
+      });
+      const sentOn: string[] = [];
+      for (const channel of channels) {
+        const result = allowed
+          ? await sendViaTwilio(channel.from, `${channel.prefix}${phone}`, body).catch((e) => ({
+              ok: false,
+              detail: e instanceof Error ? e.message : String(e),
+            }))
+          : { ok: false, detail: "Held: number is not on the demo allowlist." };
+        messages[channel.key] = result;
+        fields[channel.label] = result.ok ? `Sent to ${phone}` : result.detail;
+        if (result.ok) sentOn.push(channel.label.toLowerCase());
+      }
+      if (sentOn.length) summary += ` Also sent a ${sentOn.join(" and a ")}.`;
     }
 
     await setStatus(ctx, rowId, fields, summary, {
@@ -387,7 +417,7 @@ async function finish(
       inboxMessageId: sent.messageId,
       externalId: sent.externalId,
       draft: draftPayload,
-      ...(sms ? { sms } : {}),
+      ...(Object.keys(messages).length ? { messages } : {}),
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

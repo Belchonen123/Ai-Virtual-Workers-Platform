@@ -1,7 +1,7 @@
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { findOrCreateByName } from "./customers";
-import { adjustCustomerContactCount } from "./customerStats";
+import { recomputeCustomerStats } from "./customerStats";
 import { isLeadStageKeyValid } from "./leadStages";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 import { internal } from "./_generated/api";
@@ -16,6 +16,9 @@ export const KEY_ALIASES: Record<string, string[]> = {
     "name",
     "full name",
     "patient name",
+    "prospect name",
+    "lead name",
+    "client name",
   ],
   firstName: ["first name", "given name"],
   lastName: ["last name", "surname", "family name"],
@@ -26,6 +29,14 @@ export const KEY_ALIASES: Record<string, string[]> = {
     "organization",
     "agency",
     "employer",
+    "business",
+    "business name",
+    "contact business",
+    "organization name",
+    "practice",
+    "practice name",
+    "store name",
+    "firm",
   ],
   jobTitle: ["job title", "title", "role", "position"],
   leadStage: ["lead stage", "status", "stage"],
@@ -33,6 +44,14 @@ export const KEY_ALIASES: Record<string, string[]> = {
 
 const PLACEHOLDER_DISPLAY =
   /^(Caller |Demo · )/;
+
+/**
+ * Demo calls reuse one phone number for many made-up people, so a demo contact
+ * takes its identity from the latest call instead of keeping the first one.
+ */
+function isDemoContact(contact: { tags?: string[] }): boolean {
+  return contact.tags?.includes("actualizer_demo") ?? false;
+}
 
 /** Aligns with task extract disposition whitelist. */
 const EXTRACT_DISPOSITION_WHITELIST = new Set([
@@ -204,6 +223,7 @@ export async function promoteStructuredExtractToContact(
     resolvedLast = last || null;
   }
 
+  const refresh = isDemoContact(contact);
   const patch: Record<string, unknown> = {
     updatedAt: Date.now(),
     lastCallAt: Date.now(),
@@ -223,15 +243,15 @@ export async function promoteStructuredExtractToContact(
   if (
     displayReplaceName &&
     usableValue(displayReplaceName) &&
-    PLACEHOLDER_DISPLAY.test(contact.displayName.trim())
+    (refresh || PLACEHOLDER_DISPLAY.test(contact.displayName.trim()))
   ) {
     patch.displayName = displayReplaceName;
   }
 
-  if (resolvedFirst && usableValue(resolvedFirst) && !contact.firstName?.trim()) {
+  if (resolvedFirst && usableValue(resolvedFirst) && (refresh || !contact.firstName?.trim())) {
     patch.firstName = resolvedFirst;
   }
-  if (resolvedLast && usableValue(resolvedLast) && !contact.lastName?.trim()) {
+  if (resolvedLast && usableValue(resolvedLast) && (refresh || !contact.lastName?.trim())) {
     patch.lastName = resolvedLast;
   }
 
@@ -242,7 +262,7 @@ export async function promoteStructuredExtractToContact(
   if (
     resolvedCompany &&
     usableValue(resolvedCompany) &&
-    !contact.company?.trim()
+    (refresh || !contact.company?.trim())
   ) {
     patch.company = resolvedCompany;
   }
@@ -250,7 +270,7 @@ export async function promoteStructuredExtractToContact(
   if (
     resolvedJobTitle &&
     usableValue(resolvedJobTitle) &&
-    !contact.jobTitle?.trim()
+    (refresh || !contact.jobTitle?.trim())
   ) {
     patch.jobTitle = resolvedJobTitle;
   }
@@ -321,32 +341,102 @@ export async function promoteStructuredExtractToContact(
     });
   }
 
-  if (!contact.customerId) {
-    const fresh = await ctx.db.get(args.contactId);
-    const companyName = fresh?.company?.trim();
-    if (fresh && companyName) {
-      try {
-        const email = fresh.email?.trim();
-        const domain =
-          email && email.includes("@")
-            ? (email.split("@").pop()?.trim().toLowerCase() ?? undefined)
-            : undefined;
-        const customerId = await findOrCreateByName(ctx, {
-          name: companyName,
-          domain,
-          source: "voice_inbound",
-        });
-        if (customerId) {
-          const now = Date.now();
-          await ctx.db.patch(args.contactId, {
-            customerId,
-            updatedAt: now,
-          });
-          await adjustCustomerContactCount(ctx, customerId, +1, now);
+  await linkContactToCompanyAccount(ctx, args.contactId, args.taskId);
+}
+
+/**
+ * Makes sure a contact with a company belongs to that company's customer account,
+ * and that the contact's calls and captured rows roll up to it. Creates the account
+ * when it does not exist. A demo contact follows its latest company; any other
+ * contact keeps the account it already has.
+ *
+ * A real contact is one person, so all of their calls belong to the account. A demo
+ * contact stands in for a different made-up person on each call, so only the call
+ * that named this company (`taskId`) is attributed to it.
+ */
+export async function linkContactToCompanyAccount(
+  ctx: MutationCtx,
+  contactId: Id<"contacts">,
+  taskId?: Id<"tasks">,
+): Promise<Id<"customers"> | null> {
+  const contact = await ctx.db.get(contactId);
+  const companyName = contact?.company?.trim();
+  if (!contact || !companyName) {
+    return contact?.customerId ?? null;
+  }
+  if (contact.customerId && !isDemoContact(contact)) {
+    return contact.customerId;
+  }
+  try {
+    const email = contact.email?.trim();
+    const domain =
+      email && email.includes("@")
+        ? (email.split("@").pop()?.trim().toLowerCase() ?? undefined)
+        : undefined;
+    const customerId = await findOrCreateByName(ctx, {
+      name: companyName,
+      // A free-mail domain says nothing about the company.
+      domain: domain && !FREE_MAIL_DOMAINS.has(domain) ? domain : undefined,
+      source: "voice_outbound",
+    });
+    if (!customerId) {
+      return contact.customerId ?? null;
+    }
+    const previous = contact.customerId;
+    const now = Date.now();
+    if (previous !== customerId) {
+      await ctx.db.patch(contactId, { customerId, updatedAt: now });
+    }
+    const calls = await ctx.db
+      .query("callLogs")
+      .withIndex("by_contactId_startedAt", (q) => q.eq("contactId", contactId))
+      .collect();
+    const perCall = isDemoContact(contact);
+    const belongs = (rowTaskId: Id<"tasks"> | undefined) =>
+      !perCall || (taskId !== undefined && rowTaskId === taskId);
+    for (const call of calls) {
+      if (belongs(call.taskId)) {
+        if (call.customerId !== customerId) {
+          await ctx.db.patch(call._id, { customerId });
         }
-      } catch {
-        /* linking must not fail promotion */
+      } else if (call.customerId === customerId) {
+        await ctx.db.patch(call._id, { customerId: undefined });
       }
     }
+    const captured = await ctx.db
+      .query("capturedData")
+      .withIndex("by_contactId_capturedAt", (q) => q.eq("contactId", contactId))
+      .collect();
+    for (const row of captured) {
+      if (belongs(row.taskId)) {
+        if (row.customerId !== customerId) {
+          await ctx.db.patch(row._id, { customerId });
+        }
+      } else if (row.customerId === customerId) {
+        await ctx.db.patch(row._id, { customerId: undefined });
+      }
+    }
+    await recomputeCustomerStats(ctx, customerId);
+    if (previous && previous !== customerId) {
+      await recomputeCustomerStats(ctx, previous);
+    }
+    return customerId;
+  } catch {
+    /* linking must not fail promotion */
+    return contact.customerId ?? null;
   }
 }
+
+const FREE_MAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "icloud.com",
+  "me.com",
+  "aol.com",
+  "proton.me",
+  "protonmail.com",
+]);
