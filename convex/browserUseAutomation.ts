@@ -2,18 +2,24 @@
 
 import { v } from "convex/values";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   browserUseCloudKey,
+  cancelCloudRun,
   createCloudRun,
+  describeRunEvent,
   getCloudRun,
+  getCloudRunEvents,
+  liveViewUrlFromEvent,
   isTerminalRunStatus,
   type CloudRun,
 } from "../lib/browser-use-cloud";
 
-const CLOUD_POLL_MS = 10_000;
-const CLOUD_MAX_POLLS = 54; // about 9 minutes
+import { BROWSER_REFERENCE_CHARS, withReference } from "../lib/worker-knowledge";
+
+const CLOUD_POLL_MS = 5_000;
+const CLOUD_MAX_POLLS = 120; // about 10 minutes
 
 function cloudTask(description: string): string {
   return `${description}\n\nWhen you finish, report what you did and the information you found.`;
@@ -158,8 +164,10 @@ export const pollCloudRun = internalAction({
     workerId: v.id("workers"),
     runId: v.string(),
     attempt: v.number(),
+    /** Event cursor from the previous poll. */
+    after: v.optional(v.number()),
   },
-  handler: async (ctx, { taskId, workerId, runId, attempt }): Promise<void> => {
+  handler: async (ctx, { taskId, workerId, runId, attempt, after }): Promise<void> => {
     const key = browserUseCloudKey();
     let run: CloudRun = { status: "", result: null, output: null, error: null, liveUrl: null };
     try {
@@ -169,21 +177,48 @@ export const pollCloudRun = internalAction({
       run = { ...run, status: key ? "" : "failed", error: err instanceof Error ? err.message : String(err) };
     }
 
-    if (!isTerminalRunStatus(run.status)) {
-      if (attempt < CLOUD_MAX_POLLS) {
-        if (attempt === 1 && run.liveUrl) {
+    // Status is read before events, so the last read happens after the run ends.
+    let cursor = after;
+    if (key) {
+      try {
+        let lines = "";
+        let lastLine: string | undefined;
+        let liveViewUrl: string | undefined;
+        for (let pageNo = 0; pageNo < 5; pageNo++) {
+          const page = await getCloudRunEvents(key, runId, cursor);
+          for (const event of page.events) {
+            liveViewUrl = liveViewUrlFromEvent(event) ?? liveViewUrl;
+            const line = describeRunEvent(event);
+            if (line) {
+              lastLine = line;
+              lines += `${line}\n`;
+            }
+          }
+          cursor = page.nextAfter ?? cursor;
+          if (!page.hasMore) break;
+        }
+        if (lines || liveViewUrl) {
           await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
             taskId,
             phase: "running",
-            actionLine: "Running on Browser Use Cloud…",
-            appendLog: `Live view: ${run.liveUrl}\n`,
+            actionLine: lastLine?.slice(0, 240),
+            appendLog: lines || undefined,
+            liveViewUrl,
           });
         }
+      } catch {
+        /* the event log is a nicety; the run result does not depend on it */
+      }
+    }
+
+    if (!isTerminalRunStatus(run.status)) {
+      if (attempt < CLOUD_MAX_POLLS) {
         await ctx.scheduler.runAfter(CLOUD_POLL_MS, internal.browserUseAutomation.pollCloudRun, {
           taskId,
           workerId,
           runId,
           attempt: attempt + 1,
+          after: cursor,
         });
         return;
       }
@@ -194,7 +229,9 @@ export const pollCloudRun = internalAction({
     await finishBrowserJob(ctx, taskId, workerId, {
       success: ok,
       extractedData: cloudExtract(run),
-      errors: ok ? [] : [run.error ?? `Browser run ${run.status}`],
+      errors: ok
+        ? []
+        : [run.status === "cancelled" ? "The run was stopped." : (run.error ?? `Browser run ${run.status}`)],
       stepCount: 0,
       screenshotCount: 0,
     });
@@ -226,12 +263,19 @@ export const runBrowserUseJob = internalAction({
     const cloudKey = browserUseCloudKey();
     if (cloudKey) {
       try {
-        const runId = await createCloudRun(cloudKey, { task: cloudTask(args.taskDescription) });
+        const reference = await ctx.runQuery(internal.workerKnowledge.referenceForWorker, {
+          workerId: args.workerId,
+          maxChars: BROWSER_REFERENCE_CHARS,
+        });
+        const runId = await createCloudRun(cloudKey, {
+          task: cloudTask(withReference(args.taskDescription, reference)),
+        });
         await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
           taskId: args.taskId,
           phase: "running",
-          actionLine: "Running on Browser Use Cloud…",
-          appendLog: `[${new Date().toISOString()}] Started on Browser Use Cloud (run ${runId})\n`,
+          actionLine: "Starting a cloud browser…",
+          cloudRunId: runId,
+          appendLog: `[${new Date().toISOString()}] Started on Browser Use Cloud\n`,
         });
         await ctx.scheduler.runAfter(CLOUD_POLL_MS, internal.browserUseAutomation.pollCloudRun, {
           taskId: args.taskId,
@@ -392,5 +436,17 @@ export const runPlainEnglishTask = action({
       maxSteps,
       headless,
     });
+  },
+});
+
+/** Stops a browser run that is in progress on Browser Use Cloud. */
+export const stopCloudRun = action({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }): Promise<{ stopped: boolean }> => {
+    const session = await ctx.runQuery(api.browserLive.getByTaskId, { taskId });
+    const key = browserUseCloudKey();
+    const runId = session?.cloudRunId;
+    if (!key || !runId) return { stopped: false };
+    return { stopped: await cancelCloudRun(key, runId) };
   },
 });

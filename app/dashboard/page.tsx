@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { CommandCenter } from "@/components/dashboard/CommandCenter";
 import { DashboardSummary } from "@/components/dashboard/DashboardSummary";
 import { DashboardCharts } from "@/components/dashboard/DashboardCharts";
 import { DashboardActivityFeed } from "@/components/dashboard/DashboardActivityFeed";
@@ -22,6 +23,7 @@ export default function DashboardPage() {
           What your workers did today, and anything that needs a person.
         </p>
       </header>
+      <CommandCenter />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] lg:items-start lg:gap-8">
         <div className="min-w-0 space-y-6">
           <DashboardSummary />

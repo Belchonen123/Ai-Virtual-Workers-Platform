@@ -76,6 +76,15 @@ describe("parseFollowUpPlan", () => {
     expect(plan.recipientEmail).toBe("john@example.com");
     expect(plan.researchQuery).toBe("vacuum cleaners");
   });
+  it("reads scheduling fields and drops malformed times", () => {
+    const plan = parseFollowUpPlan(
+      '{"promised":false,"appointmentLocal":"2026-12-08T14:00:00","appointmentPurpose":"Demo","callbackRequested":true,"callbackLocal":"tomorrow","callbackNote":"Send quote"}',
+    );
+    expect(plan.appointmentLocal).toBe("2026-12-08T14:00");
+    expect(plan.callbackRequested).toBe(true);
+    expect(plan.callbackLocal).toBe("");
+    expect(plan.callbackNote).toBe("Send quote");
+  });
   it("treats anything but true as not promised", () => {
     expect(parseFollowUpPlan('{"promised":"yes"}').promised).toBe(false);
   });

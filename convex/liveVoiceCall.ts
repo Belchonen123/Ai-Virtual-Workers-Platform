@@ -1,5 +1,6 @@
 import {
   internalMutation,
+  internalQuery,
   query,
   type MutationCtx,
 } from "./_generated/server";
@@ -134,14 +135,17 @@ async function syncLinkedTask(
   const now = Date.now();
 
   if (args.uiPhase === "completed") {
-    const failed = args.retellCallStatus === "error";
+    const neverConnected = args.retellCallStatus === "not_connected";
+    const failed = args.retellCallStatus === "error" || neverConnected;
     await ctx.db.patch(args.taskId, {
       status: failed ? "failed" : "completed",
       transcript: args.transcript.trim() ? args.transcript : undefined,
       startedAt: args.startTimestamp ?? task.startedAt ?? now,
       completedAt: args.endTimestamp ?? now,
       errorMessage: failed
-        ? (args.disconnectionReason ?? "Call ended with error")
+        ? neverConnected
+          ? `The call did not connect${args.disconnectionReason ? ` (${args.disconnectionReason.replace(/_/g, " ")})` : ""}.`
+          : (args.disconnectionReason ?? "Call ended with error")
         : undefined,
     });
     return;
@@ -349,5 +353,23 @@ export const ingestRetellSnapshot = internalMutation({
         });
       }
     }
+  },
+});
+
+/** Calls that still look open but have not heard from Retell for a while. */
+export const listQuietOpenSessions = internalQuery({
+  args: { quietForMs: v.number() },
+  handler: async (ctx, { quietForMs }) => {
+    const cutoff = Date.now() - quietForMs;
+    const recent = await ctx.db.query("voiceLiveCalls").order("desc").take(200);
+    return recent
+      .filter((s) => s.uiPhase !== "completed" && s.updatedAt < cutoff)
+      .slice(0, 20)
+      .map((s) => ({
+        retellCallId: s.retellCallId,
+        taskId: s.taskId,
+        workerId: s.workerId,
+        createdAt: s.createdAt,
+      }));
   },
 });

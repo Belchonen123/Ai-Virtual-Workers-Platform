@@ -74,6 +74,8 @@ export const patchBrowserLiveSession = internalMutation({
     agentMemory: v.optional(v.string()),
     agentNextGoal: v.optional(v.string()),
     interactionSummary: v.optional(v.string()),
+    cloudRunId: v.optional(v.string()),
+    liveViewUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const row = await ctx.db
@@ -84,6 +86,7 @@ export const patchBrowserLiveSession = internalMutation({
       return;
     }
     const now = Date.now();
+    const ended = args.phase === "completed" || args.phase === "failed";
     const log =
       args.appendLog !== undefined
         ? `${row.log}${args.appendLog}`.slice(-12000)
@@ -94,6 +97,9 @@ export const patchBrowserLiveSession = internalMutation({
       currentTitle: args.currentTitle ?? row.currentTitle,
       screenshotUrl: args.screenshotUrl ?? row.screenshotUrl,
       actionLine: args.actionLine ?? row.actionLine,
+      cloudRunId: args.cloudRunId ?? row.cloudRunId,
+      // The live link stops working when the run ends, so do not keep it around.
+      liveViewUrl: ended ? undefined : (args.liveViewUrl ?? row.liveViewUrl),
       log,
       updatedAt: now,
       stepNumber: args.stepNumber ?? row.stepNumber,

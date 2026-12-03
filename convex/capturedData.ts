@@ -1,5 +1,6 @@
 import { internalMutation, query } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { promoteStructuredExtractToContact } from "./contactPromotion";
 import { incrementContactInteraction } from "./contactStats";
@@ -168,6 +169,23 @@ export const upsertStructuredTaskExtract = internalMutation({
       } catch {
         /* promotion must not roll back extraction row */
       }
+    }
+
+    // `call.ended` fires before the summary exists, so its disposition is still the
+    // placeholder. This event carries the real outcome for workflows to filter on.
+    if (!existing) {
+      await ctx.runMutation(internal.workflowDispatch.emit, {
+        workspaceId,
+        kind: "call.analyzed",
+        payload: {
+          taskId: args.taskId,
+          workerId: args.workerId,
+          contactId: effectiveContactId,
+          disposition: args.disposition,
+          summary: args.extractionSummary,
+          fields: args.structuredFields,
+        },
+      });
     }
 
     return rowId;

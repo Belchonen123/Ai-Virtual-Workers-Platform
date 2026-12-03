@@ -21,6 +21,12 @@ import {
   renderFollowUpEmail,
   resolveFollowUpMode,
 } from "../lib/follow-up";
+import {
+  formatInZone,
+  nextBusinessMorning,
+  utcMsToZonedLocal,
+  zonedLocalToUtcMs,
+} from "../lib/schedule-time";
 
 /**
  * Post-call follow-up: when a voice worker tells the caller "I'll email you X",
@@ -72,7 +78,7 @@ async function askClaude(system: string, user: string, maxTokens: number): Promi
 
 const PLAN_SYSTEM = `You read the transcript of a finished phone call made by an AI voice agent and decide whether the agent promised the other person a follow-up EMAIL.
 Return ONLY valid JSON, no fences, with exactly these keys:
-{"promised":true|false,"what":"","recipientEmail":"","recipientName":"","senderCompany":"","senderName":"","researchQuery":""}
+{"promised":true|false,"what":"","recipientEmail":"","recipientName":"","senderCompany":"","senderName":"","researchQuery":"","appointmentLocal":"","appointmentPurpose":"","callbackRequested":true|false,"callbackLocal":"","callbackNote":""}
 
 Rules:
 - promised is true only if the agent (or the agent on behalf of a colleague) said something would be emailed or sent to the person, and the person did not decline.
@@ -81,6 +87,8 @@ Rules:
 - recipientName: the person's name if stated, else "".
 - senderCompany / senderName: the business and the agent's name as said on the call, else "".
 - researchQuery: if a product list, catalog or quote was promised, the products to list, with any quantity or use the person mentioned (e.g. "vacuum cleaners for resale, about 5 units a month"). Otherwise "".
+- appointmentLocal: only if both sides agreed a specific day AND time for a meeting, visit, demo or call, give it as YYYY-MM-DDTHH:mm in the local time zone, worked out from the "Now" line. If the day or the time is vague or was not agreed, use "". appointmentPurpose: a few words on what it is for.
+- callbackRequested: true if the agent said someone would call or get back to the person, or the person asked to be called back. callbackLocal: the time for that as YYYY-MM-DDTHH:mm if a specific one was given, else "". callbackNote: what to cover, in a few words.
 - Use only what was said. Never copy bracketed placeholders.`;
 
 const DRAFT_SYSTEM = `You write the follow-up email an AI voice agent promised during a phone call.
@@ -122,11 +130,12 @@ export const runForTask = internalAction({
     const rowId = await ctx.runMutation(internal.postCallFollowUpStore.claim, { taskId, force });
     if (!rowId) return;
 
+    const schedule = await ctx.runQuery(internal.postCallFollowUpStore.scheduleContext, {});
     let plan: FollowUpPlan;
     try {
       const text = await askClaude(
         PLAN_SYSTEM,
-        `Worker: ${info.workerName}\nWorker description: ${info.workerDescription}\n\n--- Transcript ---\n${info.transcript.slice(0, 40_000)}`,
+        `Now: ${utcMsToZonedLocal(Date.now(), schedule.timeZone)} (${schedule.timeZone})\nWorker: ${info.workerName}\nWorker description: ${info.workerDescription}\n\n--- Transcript ---\n${info.transcript.slice(0, 40_000)}`,
         1500,
       );
       plan = parseFollowUpPlan(text);
@@ -139,13 +148,39 @@ export const runForTask = internalAction({
       return;
     }
 
+    // Calendar and follow-ups first: they do not depend on an email being promised.
+    const appointmentStartAt = plan.appointmentLocal
+      ? (zonedLocalToUtcMs(plan.appointmentLocal, schedule.timeZone) ?? undefined)
+      : undefined;
+    const callbackDueAt = plan.callbackRequested
+      ? ((plan.callbackLocal ? zonedLocalToUtcMs(plan.callbackLocal, schedule.timeZone) : null) ??
+        nextBusinessMorning(Date.now(), schedule.timeZone))
+      : undefined;
+    const scheduleFields = await ctx.runMutation(internal.postCallFollowUpStore.applySchedule, {
+      taskId,
+      personName: plan.recipientName,
+      appointmentStartAt,
+      appointmentLabel: appointmentStartAt ? formatInZone(appointmentStartAt, schedule.timeZone) : undefined,
+      appointmentPurpose: plan.appointmentPurpose || undefined,
+      callbackDueAt,
+      callbackNote: plan.callbackNote || undefined,
+    });
+    if (callbackDueAt && scheduleFields["Follow-up"]) {
+      scheduleFields["Follow-up"] += `, due ${formatInZone(callbackDueAt, schedule.timeZone)}`;
+    }
+
     if (!plan.promised) {
-      await setStatus(ctx, rowId, { Status: "Nothing to send" }, "No email was promised on this call.", {
-        stage: "done",
-        plan,
-      });
+      const did = Object.values(scheduleFields);
+      await setStatus(
+        ctx,
+        rowId,
+        { Status: did.length ? "Scheduled" : "Nothing to send" },
+        did.length ? `${did.join(". ")}. No email was promised.` : "Nothing was promised on this call.",
+        { stage: "done", plan, scheduleFields },
+      );
       return;
     }
+    await setStatus(ctx, rowId, { Status: "Working on it" }, "Preparing the promised email.", { scheduleFields });
 
     const to = isValidEmail(plan.recipientEmail)
       ? plan.recipientEmail
@@ -160,6 +195,11 @@ export const runForTask = internalAction({
         "An email was promised, but no usable address was captured on the call.",
         { stage: "held", plan },
       );
+      await ctx.runMutation(internal.postCallFollowUpStore.applySchedule, {
+        taskId,
+        personName: plan.recipientName,
+        reviewNote: `Get an email address for ${plan.recipientName || "the caller"}: ${plan.what || "an email"} was promised`,
+      });
       return;
     }
 
@@ -366,6 +406,11 @@ async function finish(
       stage: "held",
       emailSent: false,
       draft: draftPayload,
+    });
+    await ctx.runMutation(internal.postCallFollowUpStore.applySchedule, {
+      taskId,
+      personName: plan.recipientName,
+      reviewNote: `Review and send the held email to ${to}: ${subject}`,
     });
     return;
   }

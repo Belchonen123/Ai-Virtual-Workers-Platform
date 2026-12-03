@@ -15,4 +15,17 @@ crons.interval(
   internal.campaigns.pollScheduledCampaigns,
 );
 
+crons.interval(
+  "close calls whose end-of-call webhook was missed",
+  { minutes: 2 },
+  internal.liveVoiceCallActions.reconcileOpenCalls,
+);
+
+// Without this, a workflow or sequence that reaches a "wait" step never resumes.
+crons.interval(
+  "wake waiting workflow runs",
+  { minutes: 1 },
+  internal.workflowRunner.wakeWaitingRuns,
+);
+
 export default crons;

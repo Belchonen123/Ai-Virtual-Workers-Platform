@@ -40,6 +40,11 @@ export const WORKFLOW_TRIGGER_OPTIONS: TriggerKindOption[] = [
     filterKeys: ["dispositionEquals", "tagsContains"],
   },
   {
+    value: "call.analyzed",
+    label: "Call summarized (outcome known)",
+    filterKeys: ["dispositionEquals", "tagsContains"],
+  },
+  {
     value: "call.booked",
     label: "Call booked",
     filterKeys: ["tagsContains"],

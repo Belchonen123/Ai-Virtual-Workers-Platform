@@ -2,7 +2,7 @@
 
 import Retell from "retell-sdk";
 import { v } from "convex/values";
-import { action } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
@@ -79,5 +79,43 @@ export const hangUpRetellCall = action({
       /* already ended or stop failed — still try to sync */
     }
     return await pullRetellIntoConvex(ctx, retellCallId);
+  },
+});
+
+const QUIET_MS = 2 * 60 * 1000;
+const GIVE_UP_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Safety net for missed webhooks. Retell normally tells us when a call ends; if that
+ * message never arrives the task would say "in progress" forever. Every couple of
+ * minutes this asks Retell directly about any call that has gone quiet. A call Retell
+ * can no longer report on is closed as failed after two hours.
+ */
+export const reconcileOpenCalls = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ checked: number; closed: number }> => {
+    const open = await ctx.runQuery(internal.liveVoiceCall.listQuietOpenSessions, {
+      quietForMs: QUIET_MS,
+    });
+    let closed = 0;
+    for (const session of open) {
+      try {
+        const result = await pullRetellIntoConvex(ctx, session.retellCallId);
+        if (result.uiPhase === "completed") closed++;
+      } catch (err) {
+        if (Date.now() - session.createdAt < GIVE_UP_MS) continue;
+        await ctx.runMutation(internal.liveVoiceCall.ingestRetellSnapshot, {
+          retellCallId: session.retellCallId,
+          taskId: session.taskId,
+          workerId: session.workerId,
+          uiPhase: "completed",
+          transcript: "",
+          retellCallStatus: "error",
+          disconnectionReason: `No end-of-call signal was received (${err instanceof Error ? err.message.slice(0, 120) : "unknown error"}).`,
+        });
+        closed++;
+      }
+    }
+    return { checked: open.length, closed };
   },
 });

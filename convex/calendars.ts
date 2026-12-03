@@ -613,3 +613,43 @@ export const update = mutation({
     await ctx.db.patch(calendarId, next);
   },
 });
+
+/** Booked appointments from now on, soonest first, for the dashboard schedule. */
+export const listUpcomingAppointments = query({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const rows = await ctx.db.query("appointments").collect();
+    const upcoming = rows
+      .filter((a) => a.endAt >= now && a.status.toLowerCase() !== "canceled")
+      .sort((a, b) => a.startAt - b.startAt)
+      .slice(0, 50);
+    return await Promise.all(
+      upcoming.map(async (a) => {
+        const cal = await ctx.db.get(a.calendarId);
+        const contact = a.contactId ? await ctx.db.get(a.contactId) : null;
+        return {
+          _id: a._id,
+          startAt: a.startAt,
+          endAt: a.endAt,
+          status: a.status,
+          notes: a.notes ?? null,
+          calendarName: cal?.name ?? "Calendar",
+          timeZone: cal?.timezone ?? "America/New_York",
+          contactId: a.contactId ?? null,
+          contactName: contact?.displayName ?? null,
+          bookedByCall: a.externalEventId?.startsWith("task:") ?? false,
+        };
+      }),
+    );
+  },
+});
+
+export const cancelAppointment = mutation({
+  args: { appointmentId: v.id("appointments") },
+  handler: async (ctx, { appointmentId }) => {
+    const row = await ctx.db.get(appointmentId);
+    if (!row) throw new Error("Appointment not found.");
+    await ctx.db.patch(appointmentId, { status: "canceled" });
+  },
+});

@@ -7,6 +7,8 @@ import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { pickModel } from "../lib/ai-models";
+import { buildProposal, isProposalTool, type Proposal } from "../lib/assistant-proposals";
+import { utcMsToZonedLocal } from "../lib/schedule-time";
 
 const MAX_TOOL_ROUNDS = 5;
 const MODEL = pickModel(
@@ -23,7 +25,72 @@ export type ToolTraceEntry = {
 
 export type RunAskAiResult =
   | { ok: false; error: string }
-  | { ok: true; answer: string; toolTrace: ToolTraceEntry[] };
+  | { ok: true; answer: string; toolTrace: ToolTraceEntry[]; proposals: Proposal[] };
+
+const str = { type: "string" } as const;
+
+/** Things the assistant can set up for the user to confirm. None of these act on their own. */
+const ACTION_TOOLS: Anthropic.Tool[] = [
+  {
+    name: "list_workers",
+    description: "List the virtual workers (voice and browser) with their ids. Call this before proposing a call or a browser task.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "propose_call",
+    description: "Propose an outbound phone call by a voice worker. The user must confirm before anything is dialed.",
+    input_schema: {
+      type: "object",
+      properties: { worker_id: str, worker_name: str, phone: str, person_name: str, reason: str },
+      required: ["worker_id", "phone"],
+    },
+  },
+  {
+    name: "propose_browser_task",
+    description: "Propose a task for a browser worker to carry out on the web, in plain English. Include the site and what to bring back.",
+    input_schema: {
+      type: "object",
+      properties: { worker_id: str, worker_name: str, task: str },
+      required: ["task"],
+    },
+  },
+  {
+    name: "propose_email",
+    description: "Propose an email. Write the full subject and body yourself, plain text, ready to send.",
+    input_schema: {
+      type: "object",
+      properties: { to: str, person_name: str, subject: str, body: str },
+      required: ["to", "subject", "body"],
+    },
+  },
+  {
+    name: "propose_appointment",
+    description: "Propose putting an appointment on the calendar. start_local is YYYY-MM-DDTHH:mm in the workspace time zone.",
+    input_schema: {
+      type: "object",
+      properties: { start_local: str, person_name: str, contact_id: str, purpose: str },
+      required: ["start_local"],
+    },
+  },
+  {
+    name: "propose_follow_up",
+    description: "Propose a follow-up reminder. due_local is YYYY-MM-DDTHH:mm; leave it out for the next business morning.",
+    input_schema: {
+      type: "object",
+      properties: { title: str, due_local: str, contact_id: str },
+      required: ["title"],
+    },
+  },
+  {
+    name: "propose_create_worker",
+    description: "Propose a new virtual worker. type is voice or browser. Write a clear description of the job, the tone and what to collect.",
+    input_schema: {
+      type: "object",
+      properties: { name: str, type: str, description: str },
+      required: ["name", "type", "description"],
+    },
+  },
+];
 
 /** JSON Schema tool defs for Claude Messages API. */
 const CRM_TOOLS: Anthropic.Tool[] = [
@@ -176,7 +243,14 @@ Guidelines:
 - The user message starts with Context: workspace_slug, workspace_name, and now_ms. Use now_ms to convert 'last week', 'last 7 days', 'yesterday' into from_ms / to_ms for tools (Unix ms).
 - Prefer the smallest number of tool calls. Chain tools when needed (e.g. find_contacts_by_identity then contact_message_history).
 
-After tools return, answer in concise Markdown: lead with the number or answer, then short bullets. Reference tool result "links" hrefs for where to click in the app.`;
+After tools return, answer in concise Markdown: lead with the number or answer, then short bullets. Reference tool result "links" hrefs for where to click in the app.
+
+You can also set work in motion. When the user asks you to DO something (call someone, look something up on the web, send an email, book a time, add a reminder, create a worker), use the matching propose_* tool. A proposal does nothing until the user presses Confirm on the card they are shown, so:
+- Never say an action was done. Say what you have set up and that it is waiting for their confirmation.
+- Call list_workers first when you need a worker id, and pick the worker whose description fits.
+- Use contact tools to find a phone number, email address or contact id; never make one up. If it is missing, ask for it.
+- The Context line gives now_local and time_zone. Work out dates like "tomorrow at 3" from now_local.
+- Several steps are fine: propose each one (for example a browser lookup and a follow-up).`;
 
 async function dispatchTool(
   ctx: ActionCtx,
@@ -190,6 +264,8 @@ async function dispatchTool(
   >;
 
   switch (name) {
+    case "list_workers":
+      return await ctx.runQuery(internal.assistantStore.listWorkers, {});
     case "get_call_disposition_stats":
       return await ctx.runQuery(internal.aiQuery.toolGetCallDispositionStats, {
         workspaceId,
@@ -293,6 +369,10 @@ export const runAskAi = action({
   args: {
     message: v.string(),
     workspaceSlug: v.optional(v.string()),
+    /** Earlier turns of this conversation, oldest first, so "call him" has someone to refer to. */
+    history: v.optional(
+      v.array(v.object({ role: v.union(v.literal("user"), v.literal("assistant")), content: v.string() })),
+    ),
   },
   handler: async (ctx, args): Promise<RunAskAiResult> => {
     const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
@@ -314,11 +394,24 @@ export const runAskAi = action({
     const workspaceId = ws._id;
 
     const now = Date.now();
-    const userContent = `[Context: workspace_slug=${slug}; workspace_name=${ws.name}; now_ms=${now} — use for date ranges in tool calls]\n\n${args.message.trim()}`;
+    const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, {});
+    const userContent = `[Context: workspace_slug=${slug}; workspace_name=${ws.name}; now_ms=${now}; now_local=${utcMsToZonedLocal(now, timeZone)}; time_zone=${timeZone} — use for date ranges in tool calls]\n\n${args.message.trim()}`;
+    const proposals: Proposal[] = [];
+    const tools = [...CRM_TOOLS, ...ACTION_TOOLS];
 
     const anthropic = new Anthropic({ apiKey });
     const toolTrace: ToolTraceEntry[] = [];
+    const earlier: Anthropic.MessageParam[] = [];
+    for (const turn of (args.history ?? []).slice(-8)) {
+      const content = turn.content.trim().slice(0, 4000);
+      // The API needs turns to alternate and to start with the user.
+      if (!content || earlier.at(-1)?.role === turn.role) continue;
+      if (earlier.length === 0 && turn.role !== "user") continue;
+      earlier.push({ role: turn.role, content });
+    }
+    if (earlier.at(-1)?.role === "user") earlier.pop();
     const messages: Anthropic.MessageParam[] = [
+      ...earlier,
       { role: "user", content: userContent },
     ];
 
@@ -327,7 +420,7 @@ export const runAskAi = action({
         model: MODEL,
         max_tokens: 12_000,
         system: SYSTEM,
-        tools: CRM_TOOLS,
+        tools,
         messages,
       });
 
@@ -343,8 +436,9 @@ export const runAskAi = action({
           .trim();
         return {
           ok: true,
-          answer: text || "_No response text._",
+          answer: text || (proposals.length ? "Ready for you to confirm." : "_No response text._"),
           toolTrace,
+          proposals,
         };
       }
 
@@ -352,6 +446,19 @@ export const runAskAi = action({
 
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
       for (const tu of toolBlocks) {
+        if (isProposalTool(tu.name)) {
+          const built = buildProposal(tu.name, tu.input);
+          if (built.ok && proposals.length < 6) proposals.push(built.proposal);
+          toolResults.push({
+            type: "tool_result",
+            tool_use_id: tu.id,
+            is_error: !built.ok,
+            content: built.ok
+              ? "Proposed. It is shown to the user and waits for them to press Confirm. Do not say it was done."
+              : built.error,
+          });
+          continue;
+        }
         try {
           const out = await dispatchTool(ctx, workspaceId, tu.name, tu.input);
           toolTrace.push({ name: tu.name, input: tu.input, output: out });
@@ -397,6 +504,7 @@ export const runAskAi = action({
         text ||
         "I ran several lookups but could not complete — try a narrower question.",
       toolTrace,
+      proposals,
     };
   },
 });
