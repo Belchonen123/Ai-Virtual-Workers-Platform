@@ -8,7 +8,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 
-import { CallDispositionBadge } from "@/components/dashboard/CallDispositionBadge";
 import { LeadStagePicker } from "@/components/dashboard/LeadStagePicker";
 import { TagPicker } from "@/components/dashboard/TagPicker";
 import { NextBestAction } from "@/components/contact/NextBestAction";

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { CreateDealDialog } from "@/components/dashboard/CreateDealDialog";
 import { dashSurface, DetailLoadingSkeleton } from "@/components/dashboard/dashboard-states";
 import { cn } from "@/lib/utils";

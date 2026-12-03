@@ -25,6 +25,7 @@ export function homePageMetadata(): Metadata {
     title: { absolute: title },
     description: DEFAULT_DESCRIPTION,
     keywords: DEFAULT_KEYWORDS,
+    alternates: { canonical: url },
     openGraph: {
       title,
       description: DEFAULT_DESCRIPTION,
@@ -53,6 +54,7 @@ export function publicPageMeta({
     title,
     description,
     keywords: [...new Set([...DEFAULT_KEYWORDS, title, SITE_NAME])],
+    alternates: { canonical: url },
     robots: noIndex
       ? { index: false, follow: false }
       : { index: true, follow: true },

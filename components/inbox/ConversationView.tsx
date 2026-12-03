@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { MessengerDock } from "@/components/messaging/MessengerDock";
+import { SafeEmailHtml } from "@/components/inbox/SafeEmailHtml";
 
 export type ConversationRow = {
   _id: Id<"inboxConversations">;
@@ -82,10 +83,9 @@ export function ConversationView({
               {m.textBody ? (
                 <p className="mt-2 whitespace-pre-wrap text-foreground">{m.textBody}</p>
               ) : m.htmlBody ? (
-                <div
-                  className="mt-2 max-w-none break-words text-sm leading-relaxed text-foreground [&_a]:text-primary"
-                  // eslint-disable-next-line react/no-danger
-                  dangerouslySetInnerHTML={{ __html: m.htmlBody }}
+                <SafeEmailHtml
+                  html={m.htmlBody}
+                  className="mt-2 max-w-none break-words text-sm leading-relaxed text-foreground [&_a]:text-primary [&_a]:underline"
                 />
               ) : null}
             </div>
