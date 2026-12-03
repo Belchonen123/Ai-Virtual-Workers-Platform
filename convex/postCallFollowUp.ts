@@ -90,7 +90,7 @@ Return ONLY valid JSON, no fences:
 Rules:
 - Plain, warm and short: 2 to 4 paragraphs of 1 to 3 sentences. No markdown, no HTML, no emoji.
 - First paragraph: thank them and restate what they asked for, using the details from the call (products, quantity, timing).
-- If a product list is provided, the list is inserted right after the first paragraph. Refer to it ("the list below") but do not repeat its items or prices.
+- If a product list is provided, it is inserted right after the first paragraph. It holds current public retail listings gathered for reference. Refer to it ("the list below") without repeating its items or prices, and do not say these items are in stock or available from us.
 - Never invent prices, discounts, stock, delivery dates, addresses, phone numbers or links. Business pricing is confirmed by a specialist; say so if a quote was promised.
 - Close with the next step that was agreed on the call (for example, when a specialist will follow up).
 - signoff: the agent's name and company on separate lines, if known.`;
@@ -335,8 +335,10 @@ async function finish(
   const draftPayload = { subject, text, items };
 
   const decision = deliveryDecision({ mode: currentMode, allowlist: allowlist(), recipient: to });
-  const contact = info?.contact ?? null;
-  if (!decision.send || !contact?.workspaceId) {
+  const contact = decision.send
+    ? await ctx.runMutation(internal.postCallFollowUpStore.resolveContact, { taskId })
+    : null;
+  if (!decision.send || !contact) {
     const why = decision.send ? "The call is not linked to a contact, so the email was held." : decision.reason;
     await setStatus(ctx, rowId, { ...fields, Status: "Held for review" }, why, {
       stage: "held",
@@ -349,7 +351,7 @@ async function finish(
   try {
     const sent = await ctx.runAction(api.resend.sendEmail, {
       workspaceId: contact.workspaceId,
-      contactId: contact._id,
+      contactId: contact.contactId,
       to,
       subject,
       html,

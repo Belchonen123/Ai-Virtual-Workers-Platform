@@ -104,3 +104,25 @@ export const update = internalMutation({
     });
   },
 });
+
+/**
+ * The contact the email is filed under. Older contacts were saved without a
+ * workspace; they are given the default one here so the inbox can accept the message.
+ */
+export const resolveContact = internalMutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    const callLog = await ctx.db
+      .query("callLogs")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .first();
+    const contact = callLog?.contactId ? await ctx.db.get(callLog.contactId) : null;
+    if (!contact) return null;
+    let workspaceId = contact.workspaceId;
+    if (!workspaceId) {
+      workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+      await ctx.db.patch(contact._id, { workspaceId, updatedAt: Date.now() });
+    }
+    return { contactId: contact._id, workspaceId };
+  },
+});
