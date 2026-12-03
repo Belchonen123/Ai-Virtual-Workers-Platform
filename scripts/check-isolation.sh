@@ -22,8 +22,8 @@ WID=$(npx convex run --identity "$A" workers:create '{"name":"Isolation check","
 expect "owner sees the new worker" "$(npx convex run --identity "$A" workers:list '{}' | count)" "$((a_before + 1))"
 expect "demo worker count is unchanged" "$(npx convex run workers:list '{}' | count)" "$demo_before"
 expect "another account sees none of it" "$(npx convex run --identity "$B" workers:list '{}' | count)" "0"
-expect "demo cannot read it by id" "$(npx convex run workers:get "{\"id\":\"$WID\"}" | tr -d '\r\n ')" "null"
-expect "another account cannot read it by id" "$(npx convex run --identity "$B" workers:get "{\"id\":\"$WID\"}" | tr -d '\r\n ')" "null"
+expect "demo cannot read it by id" "$(npx convex run workers:get "{\"id\":\"$WID\"}" | isnull)" "hidden"
+expect "another account cannot read it by id" "$(npx convex run --identity "$B" workers:get "{\"id\":\"$WID\"}" | isnull)" "hidden"
 npx convex run --identity "$B" workers:update "{\"id\":\"$WID\",\"name\":\"changed\"}" >/dev/null 2>&1 && r=changed || r=refused
 expect "another account cannot rename it" "$r" "refused"
 npx convex run workerKnowledge:saveNotes "{\"workerId\":\"$WID\",\"notes\":\"x\"}" >/dev/null 2>&1 && r=changed || r=refused
