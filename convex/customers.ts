@@ -1,9 +1,11 @@
 import { promoteStructuredExtractToContact } from "./contactPromotion";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, type MutationCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { adjustCustomerContactCount, recomputeCustomerStats } from "./customerStats";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
+import { demoWorkspaceId } from "./tenancy";
 import { diffPatch, record as recordAudit } from "./audit";
 
 function normalizeDomainLookup(raw: string | undefined): string | null {
@@ -26,6 +28,8 @@ export async function findOrCreateByName(
     name: string;
     domain?: string | undefined;
     source: string;
+    /** The contact (or other row) this account is being created for; decides the workspace. */
+    anchor?: { workspaceId?: Id<"workspaces"> } | null;
   },
 ): Promise<Id<"customers"> | null> {
   const displayName = args.name.trim();
@@ -34,27 +38,36 @@ export async function findOrCreateByName(
     return null;
   }
 
-  const byName = await ctx.db
-    .query("customers")
-    .withIndex("by_nameKey", (q) => q.eq("nameKey", nameKey))
-    .first();
+  // Accounts are matched inside one workspace only, so a private contact can never
+  // be attached to a demo account with the same name (or the reverse).
+  const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, args.anchor);
+  const demoId = await demoWorkspaceId(ctx.db);
+  const here = (c: Doc<"customers">) => (c.workspaceId ?? demoId) === workspaceId;
+
+  const byName = (
+    await ctx.db
+      .query("customers")
+      .withIndex("by_nameKey", (q) => q.eq("nameKey", nameKey))
+      .collect()
+  ).find(here);
   if (byName) {
     return byName._id;
   }
 
   const domainKey = normalizeDomainLookup(args.domain);
   if (domainKey) {
-    const byDom = await ctx.db
-      .query("customers")
-      .withIndex("by_domain", (q) => q.eq("domain", domainKey))
-      .first();
+    const byDom = (
+      await ctx.db
+        .query("customers")
+        .withIndex("by_domain", (q) => q.eq("domain", domainKey))
+        .collect()
+    ).find(here);
     if (byDom) {
       return byDom._id;
     }
   }
 
   const now = Date.now();
-  const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
   const newId = await ctx.db.insert("customers", {
     name: displayName,
     nameKey,

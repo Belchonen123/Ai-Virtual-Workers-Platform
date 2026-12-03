@@ -130,7 +130,7 @@ export const runForTask = internalAction({
     const rowId = await ctx.runMutation(internal.postCallFollowUpStore.claim, { taskId, force });
     if (!rowId) return;
 
-    const schedule = await ctx.runQuery(internal.postCallFollowUpStore.scheduleContext, {});
+    const schedule = await ctx.runQuery(internal.postCallFollowUpStore.scheduleContext, { taskId });
     let plan: FollowUpPlan;
     try {
       const text = await askClaude(
@@ -416,7 +416,7 @@ async function finish(
   }
 
   try {
-    const sent = await ctx.runAction(api.resend.sendEmail, {
+    const sent = await ctx.runAction(internal.resend.sendEmailInternal, {
       workspaceId: contact.workspaceId,
       contactId: contact.contactId,
       to,

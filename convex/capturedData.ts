@@ -1,4 +1,5 @@
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { query } from "./functions";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
@@ -49,7 +50,12 @@ export const insertBrowserUseCapture = internalMutation({
     label: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const anchor = args.taskId
+      ? await ctx.db.get(args.taskId)
+      : args.workerId
+        ? await ctx.db.get(args.workerId)
+        : null;
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, anchor);
     await ctx.db.insert("capturedData", {
       workerId: args.workerId,
       taskId: args.taskId,
@@ -86,7 +92,7 @@ export const upsertStructuredTaskExtract = internalMutation({
     const existing = rows.find((r) => r.kind === "task_structured_extract");
     const contactRow = contactId ? await ctx.db.get(contactId) : null;
     const now = Date.now();
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(args.taskId));
     let rowId;
     if (existing) {
       const linkedContactNow = contactId && !existing.contactId;

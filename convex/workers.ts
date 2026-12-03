@@ -1,4 +1,5 @@
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
@@ -202,4 +203,9 @@ export const update = mutation({
       await ctx.db.patch(id, patch);
     }
   },
+});
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const getInternal = internalQuery({
+  args: { id: v.id("workers") },
+  handler: async (ctx, { id }) => await ctx.db.get(id),
 });

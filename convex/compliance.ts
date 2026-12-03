@@ -1,9 +1,5 @@
-import {
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-} from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { query, openMutation } from "./functions";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -168,7 +164,7 @@ export const getOrCreateUnsubscribeToken = internalMutation({
   },
 });
 
-export const unsubscribeEmailByToken = mutation({
+export const unsubscribeEmailByToken = openMutation({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
     const row = await ctx.db

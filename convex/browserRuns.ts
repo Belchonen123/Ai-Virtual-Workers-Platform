@@ -17,7 +17,7 @@ export const createQueuedBrowserTask = internalMutation({
     triggerSource: v.string(),
   },
   handler: async (ctx, { workerId, triggerSource }) => {
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(workerId));
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "browser",
@@ -33,7 +33,7 @@ export const createBrowserLiveSession = internalMutation({
   args: { taskId: v.id("tasks"), workerId: v.id("workers") },
   handler: async (ctx, { taskId, workerId }) => {
     const now = Date.now();
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(taskId));
     const existing = await ctx.db
       .query("browserLiveSessions")
       .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
@@ -183,8 +183,8 @@ export const finalizeBrowserTask = internalMutation({
   },
   handler: async (ctx, { taskId, workerId, success, runLog, errorMessage }) => {
     const now = Date.now();
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
     const task = await ctx.db.get(taskId);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, task);
     if (!task) {
       return;
     }

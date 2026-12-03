@@ -1,5 +1,5 @@
 import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { toE164 } from "../lib/phone";
 import { incrementContactInteraction } from "./contactStats";
 import {
@@ -8,6 +8,7 @@ import {
 } from "./customerStats";
 import { ensureLeadStagesSeededForWorkspace } from "./leadStages";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
+import { demoWorkspaceId } from "./tenancy";
 import { internal } from "./_generated/api";
 import { workflowContactSnapshot } from "./workflowDispatch";
 
@@ -46,26 +47,26 @@ export async function linkOutboundVoiceTaskToContact(
       : {};
   const isDemo = cfg.demo === true;
 
-  let contact =
-    phoneE164 !== null
-      ? await ctx.db
-          .query("contacts")
-          .withIndex("by_phoneE164", (q) => q.eq("phoneE164", phoneE164))
-          .first()
-      : null;
+  // Match only inside the task's own workspace: a private call must never attach
+  // to a demo contact that happens to share the number, or the other way round.
+  const task = await ctx.db.get(args.taskId);
+  const taskWorkspaceId = await getOrCreateDefaultWorkspaceId(ctx, task ?? worker);
+  const demoId = await demoWorkspaceId(ctx.db);
+  const sameWorkspace = (c: Doc<"contacts">) => (c.workspaceId ?? demoId) === taskWorkspaceId;
+  const firstMatch = async (index: "by_phoneE164" | "by_phone", value: string) => {
+    const rows =
+      index === "by_phoneE164"
+        ? await ctx.db.query("contacts").withIndex("by_phoneE164", (q) => q.eq("phoneE164", value)).collect()
+        : await ctx.db.query("contacts").withIndex("by_phone", (q) => q.eq("phone", value)).collect();
+    return rows.find(sameWorkspace) ?? null;
+  };
 
+  let contact = phoneE164 !== null ? await firstMatch("by_phoneE164", phoneE164) : null;
   if (!contact) {
-    contact = await ctx.db
-      .query("contacts")
-      .withIndex("by_phone", (q) => q.eq("phone", rawPhone))
-      .first();
+    contact = await firstMatch("by_phone", rawPhone);
   }
-
   if (!contact && phoneE164 !== null) {
-    contact = await ctx.db
-      .query("contacts")
-      .withIndex("by_phone", (q) => q.eq("phone", phoneE164))
-      .first();
+    contact = await firstMatch("by_phone", phoneE164);
   }
 
   const now = Date.now();
@@ -75,7 +76,7 @@ export async function linkOutboundVoiceTaskToContact(
     const displayName = isDemo
       ? `Demo · ${rawPhone}`
       : `Caller ${rawPhone}`;
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = taskWorkspaceId;
     await ensureLeadStagesSeededForWorkspace(ctx, workspaceId);
     const id = await ctx.db.insert("contacts", {
       displayName,
@@ -109,7 +110,7 @@ export async function linkOutboundVoiceTaskToContact(
 
   if (createdNewContact) {
     await ctx.runMutation(internal.workflowDispatch.emit, {
-      workspaceId: contact.workspaceId ?? (await getOrCreateDefaultWorkspaceId(ctx)),
+      workspaceId: contact.workspaceId ?? taskWorkspaceId,
       kind: "contact.created",
       payload: {
         contact: workflowContactSnapshot(contact),

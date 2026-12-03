@@ -1,4 +1,5 @@
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { query } from "./functions";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
@@ -13,7 +14,7 @@ export const createOutboundInitiated = internalMutation({
     retellCallId: v.string(),
   },
   handler: async (ctx, args) => {
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(args.taskId));
     await ctx.db.insert("callLogs", {
       workerId: args.workerId,
       taskId: args.taskId,

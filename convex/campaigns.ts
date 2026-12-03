@@ -1,11 +1,6 @@
-import {
-  internalMutation,
-  internalQuery,
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { callerWorkspaceDoc } from "./tenancy";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -54,10 +49,7 @@ function emptyStats(): CampaignStats {
 }
 
 async function defaultWorkspaceDoc(ctx: QueryCtx | MutationCtx) {
-  return await ctx.db
-    .query("workspaces")
-    .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-    .unique();
+  return await callerWorkspaceDoc(ctx);
 }
 
 function parseAudience(raw: unknown): CampaignAudience | null {
@@ -124,10 +116,7 @@ async function resolveRecipientIds(
 export const previewAudienceCount = query({
   args: { audience: jsonObject },
   handler: async (ctx, { audience }) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return { count: 0, error: "No default workspace" };
     }
@@ -143,10 +132,7 @@ export const previewAudienceCount = query({
 export const listForDefaultWorkspace = query({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) return [];
     const rows = await ctx.db
       .query("campaigns")
@@ -500,10 +486,7 @@ export const tryFinishCampaign = internalMutation({
 export const pollScheduledCampaigns = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) return;
 
     const now = Date.now();

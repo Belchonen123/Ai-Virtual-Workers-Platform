@@ -378,6 +378,7 @@ export async function linkContactToCompanyAccount(
       // A free-mail domain says nothing about the company.
       domain: domain && !FREE_MAIL_DOMAINS.has(domain) ? domain : undefined,
       source: "voice_outbound",
+      anchor: contact,
     });
     if (!customerId) {
       return contact.customerId ?? null;

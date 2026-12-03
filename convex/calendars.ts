@@ -1,6 +1,8 @@
 import { internal } from "./_generated/api";
+import { callerWorkspaceDoc } from "./tenancy";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { type MutationCtx } from "./_generated/server";
+import { mutation, query, openMutation, openQuery } from "./functions";
 import { v } from "convex/values";
 import { toE164 } from "../lib/phone";
 
@@ -262,7 +264,7 @@ async function findOrCreateBookingContact(
 /**
  * Public calendar card (booking widget). No secrets.
  */
-export const getPublicBySlug = query({
+export const getPublicBySlug = openQuery({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
     const s = normalizeSlug(slug);
@@ -292,7 +294,7 @@ export const getPublicBySlug = query({
  * Returns bookable slot intervals for a calendar in [from, to) (Unix ms),
  * merging existing appointments as busy ranges (with calendar buffer).
  */
-export const getSlots = query({
+export const getSlots = openQuery({
   args: {
     calendarId: v.id("calendars"),
     from: v.number(),
@@ -326,7 +328,7 @@ export const getSlots = query({
 });
 
 /** Book a slot from the public page or API (unauthenticated). */
-export const bookPublicAppointment = mutation({
+export const bookPublicAppointment = openMutation({
   args: {
     calendarSlug: v.string(),
     startAt: v.number(),
@@ -450,10 +452,7 @@ const DEFAULT_WORKSPACE_SLUG = "default";
 export const listForDefaultWorkspace = query({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return [];
     }
@@ -473,10 +472,7 @@ export const getDashboard = query({
     if (!row) {
       return null;
     }
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws || row.workspaceId !== ws._id) {
       return null;
     }

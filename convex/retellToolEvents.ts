@@ -68,7 +68,7 @@ export const ingestToolResults = internalMutation({
     ),
   },
   handler: async (ctx, { taskId, workerId, toolResults }) => {
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(taskId));
     const log = await ctx.db
       .query("callLogs")
       .withIndex("by_taskId", (q) => q.eq("taskId", taskId))

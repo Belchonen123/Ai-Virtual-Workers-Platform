@@ -1,4 +1,5 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query } from "./functions";
+import { callerWorkspaceDoc } from "./tenancy";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
@@ -83,10 +84,7 @@ function aggregateRunStats(
 export const listWithStats = query({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return [];
     }

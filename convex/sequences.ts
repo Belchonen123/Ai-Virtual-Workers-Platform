@@ -3,7 +3,9 @@
  * Runner: existing workflow engine (P6). Enrollment: tagging a contact (bulk tag / setTags).
  */
 
-import { query, internalMutation } from "./_generated/server";
+import { callerWorkspaceDoc } from "./tenancy";
+import { internalMutation } from "./_generated/server";
+import { query } from "./functions";
 import { v } from "convex/values";
 
 const DEFAULT_SLUG = "default";
@@ -11,10 +13,7 @@ const DEFAULT_SLUG = "default";
 export const listForDefaultWorkspace = query({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return [];
     }

@@ -20,6 +20,8 @@ export default defineSchema({
     name: v.string(),
     slug: v.string(),
     createdAt: v.number(),
+    /** Clerk user id of the account this workspace belongs to. Absent on the shared demo workspace. */
+    ownerId: v.optional(v.string()),
     /** Default From: for Resend (must be a verified sender). */
     defaultOutboundEmailFrom: v.optional(v.string()),
     /** Appended to outbound SMS (e.g. "Reply STOP to opt out."). */
@@ -40,7 +42,9 @@ export default defineSchema({
      * (e.g. homecare vs real-estate tone and priorities).
      */
     aiNextActionGuidance: v.optional(v.string()),
-  }).index("by_slug", ["slug"]),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_ownerId", ["ownerId"]),
 
   /**
    * P15.1 — Cached Claude suggestion per contact (short TTL to limit API spend).

@@ -1,4 +1,5 @@
-import { internalMutation, internalQuery, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { query } from "./functions";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 

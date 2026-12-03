@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { requireApiAuth } from "@/lib/api-auth";
 import { toCsv } from "@/lib/csv";
-import { convexServer } from "@/lib/convex-server";
+import { convexServerForCaller } from "@/lib/convex-server";
 import {
   csvExportFilename,
   parseExportFromTo,
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const { from, to } = parseExportFromTo(searchParams);
     const limit = parseExportLimit(searchParams);
-    const client = convexServer();
+    const client = await convexServerForCaller();
     const rows = await client.query(api.customers.listForExport, {
       from,
       to,

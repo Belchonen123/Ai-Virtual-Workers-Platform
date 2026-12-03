@@ -1,9 +1,6 @@
-import {
-  mutation,
-  query,
-  type MutationCtx,
-  type QueryCtx,
-} from "./_generated/server";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
+import { callerWorkspaceDoc } from "./tenancy";
+import { mutation, query, openQuery } from "./functions";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
@@ -14,10 +11,7 @@ const DEFAULT_WORKSPACE_SLUG = "default";
 async function defaultWorkspaceIdQuery(
   ctx: QueryCtx,
 ): Promise<Id<"workspaces"> | null> {
-  const ws = await ctx.db
-    .query("workspaces")
-    .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-    .unique();
+  const ws = await callerWorkspaceDoc(ctx);
   return ws?._id ?? null;
 }
 
@@ -70,7 +64,7 @@ export const get = query({
   },
 });
 
-export const getPublicBySlug = query({
+export const getPublicBySlug = openQuery({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
     const row = await ctx.db

@@ -159,7 +159,7 @@ http.route({
     const uiPhase = mapRetellToLiveUiPhase(callStatus, transcript);
 
     const fromMeta = parseConvexIds(call.metadata);
-    const session = await ctx.runQuery(api.liveVoiceCall.getByRetellCallId, {
+    const session = await ctx.runQuery(internal.liveVoiceCall.getByRetellCallIdInternal, {
       retellCallId: callId,
     });
     const taskId = session?.taskId ?? fromMeta.taskId;

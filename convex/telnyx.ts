@@ -38,6 +38,9 @@ export const sendSms = action({
     }
 
     const workspace = await ctx.runQuery(api.workspaces.getById, { workspaceId });
+    if (!workspace) {
+      throw new Error("Workspace not found");
+    }
     const footer =
       workspace?.smsComplianceFooter?.trim() || DEFAULT_SMS_COMPLIANCE_FOOTER;
     if (!textTrim.endsWith(footer) && !textTrim.includes(footer)) {

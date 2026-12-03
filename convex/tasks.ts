@@ -1,4 +1,5 @@
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
@@ -143,7 +144,7 @@ export const insertQueuedVoiceTask = internalMutation({
     if (!worker) {
       throw new Error("Worker not found");
     }
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, worker);
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "voice",
@@ -191,7 +192,7 @@ export const insertBrowserRunTask = internalMutation({
       throw new Error("Worker not found");
     }
     const now = Date.now();
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, worker);
     return await ctx.db.insert("tasks", {
       workerId,
       taskType: "browser",
@@ -252,7 +253,7 @@ export const create = mutation({
     if (!worker) {
       throw new Error("Worker not found");
     }
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, worker);
     return await ctx.db.insert("tasks", { ...args, workspaceId });
   },
 });
@@ -276,5 +277,26 @@ export const watchListForToasts = query({
         };
       }),
     );
+  },
+});
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const getInternal = internalQuery({
+  args: { id: v.id("tasks") },
+  handler: async (ctx, { id }) => await ctx.db.get(id),
+});
+
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const expansionDataInternal = internalQuery({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    const captured = await ctx.db
+      .query("capturedData")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .collect();
+    const exceptions = await ctx.db
+      .query("exceptions")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .collect();
+    return { captured, exceptions };
   },
 });

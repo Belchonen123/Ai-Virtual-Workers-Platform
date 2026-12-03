@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import type { ActionCtx } from "./_generated/server";
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { pickModel } from "../lib/ai-models";
 import { buildProposal, isProposalTool, type Proposal } from "../lib/assistant-proposals";
@@ -265,7 +265,7 @@ async function dispatchTool(
 
   switch (name) {
     case "list_workers":
-      return await ctx.runQuery(internal.assistantStore.listWorkers, {});
+      return await ctx.runQuery(internal.assistantStore.listWorkers, { workspaceId });
     case "get_call_disposition_stats":
       return await ctx.runQuery(internal.aiQuery.toolGetCallDispositionStats, {
         workspaceId,
@@ -383,18 +383,16 @@ export const runAskAi = action({
       };
     }
 
-    const slug =
-      (args.workspaceSlug ?? "default").trim().toLowerCase() || "default";
-    const ws = await ctx.runQuery(internal.aiQuery.resolveWorkspace, {
-      slug,
-    });
+    // Always the caller's own workspace: private when signed in, the demo when not.
+    const ws = await ctx.runQuery(api.workspaces.current, {});
     if (!ws) {
-      return { ok: false, error: `Workspace "${slug}" not found.` };
+      return { ok: false, error: "Your workspace is still being set up. Try again in a moment." };
     }
     const workspaceId = ws._id;
+    const slug = ws.slug;
 
     const now = Date.now();
-    const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, {});
+    const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, { workspaceId });
     const userContent = `[Context: workspace_slug=${slug}; workspace_name=${ws.name}; now_ms=${now}; now_local=${utcMsToZonedLocal(now, timeZone)}; time_zone=${timeZone} — use for date ranges in tool calls]\n\n${args.message.trim()}`;
     const proposals: Proposal[] = [];
     const tools = [...CRM_TOOLS, ...ACTION_TOOLS];

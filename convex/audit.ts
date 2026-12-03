@@ -1,5 +1,5 @@
 import type { MutationCtx } from "./_generated/server";
-import { query } from "./_generated/server";
+import { query } from "./functions";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 

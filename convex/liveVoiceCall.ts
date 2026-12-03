@@ -1,9 +1,5 @@
-import {
-  internalMutation,
-  internalQuery,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { query } from "./functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -56,7 +52,7 @@ export const createLiveSession = internalMutation({
       .withIndex("by_retellCallId", (q) => q.eq("retellCallId", retellCallId))
       .unique();
     const now = Date.now();
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(taskId));
     if (existing) {
       return existing._id;
     }
@@ -178,7 +174,7 @@ export const ingestRetellSnapshot = internalMutation({
     recordingUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(args.taskId));
     const now = Date.now();
     const existing = await ctx.db
       .query("voiceLiveCalls")
@@ -372,4 +368,24 @@ export const listQuietOpenSessions = internalQuery({
         createdAt: s.createdAt,
       }));
   },
+});
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const getByRetellCallIdInternal = internalQuery({
+  args: { retellCallId: v.string() },
+  handler: async (ctx, { retellCallId }) =>
+    await ctx.db
+      .query("voiceLiveCalls")
+      .withIndex("by_retellCallId", (q) => q.eq("retellCallId", retellCallId))
+      .unique(),
+});
+
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const getByTaskIdInternal = internalQuery({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) =>
+    await ctx.db
+      .query("voiceLiveCalls")
+      .withIndex("by_taskId", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .first(),
 });

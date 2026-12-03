@@ -16,11 +16,19 @@ function requireEnv(name: string): string {
   return value;
 }
 
+/** Stops a caller from syncing or hanging up a call that is not in their workspace. */
+async function requireVisibleCall(ctx: ActionCtx, retellCallId: string): Promise<void> {
+  const visible = await ctx.runQuery(api.liveVoiceCall.getByRetellCallId, { retellCallId });
+  if (!visible) {
+    throw new Error("Live call session not found.");
+  }
+}
+
 async function pullRetellIntoConvex(
   ctx: ActionCtx,
   retellCallId: string,
 ): Promise<{ uiPhase: string; retellCallStatus: string }> {
-  const session = await ctx.runQuery(api.liveVoiceCall.getByRetellCallId, {
+  const session = await ctx.runQuery(internal.liveVoiceCall.getByRetellCallIdInternal, {
     retellCallId,
   });
   if (!session) {
@@ -64,6 +72,7 @@ async function pullRetellIntoConvex(
 export const syncRetellCallForLiveView = action({
   args: { retellCallId: v.string() },
   handler: async (ctx, { retellCallId }) => {
+    await requireVisibleCall(ctx, retellCallId);
     return await pullRetellIntoConvex(ctx, retellCallId);
   },
 });
@@ -72,6 +81,7 @@ export const syncRetellCallForLiveView = action({
 export const hangUpRetellCall = action({
   args: { retellCallId: v.string() },
   handler: async (ctx, { retellCallId }) => {
+    await requireVisibleCall(ctx, retellCallId);
     const retell = new Retell({ apiKey: requireEnv("RETELL_API_KEY") });
     try {
       await retell.call.stop(retellCallId);

@@ -2,13 +2,17 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
+import { demoWorkspaceId } from "./tenancy";
 
 /** Data access for the command center (see assistantActions.ts and aiQueryAction.ts). */
 
 export const listWorkers = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const workers = await ctx.db.query("workers").order("desc").take(60);
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, { workspaceId }) => {
+    const demoId = await demoWorkspaceId(ctx.db);
+    const workers = (await ctx.db.query("workers").order("desc").take(400))
+      .filter((w) => (w.workspaceId ?? demoId) === workspaceId)
+      .slice(0, 60);
     return workers.map((w) => ({
       worker_id: w._id,
       name: w.name,
@@ -19,15 +23,13 @@ export const listWorkers = internalQuery({
   },
 });
 
-export const getWorker = internalQuery({
-  args: { workerId: v.id("workers") },
-  handler: async (ctx, { workerId }) => await ctx.db.get(workerId),
-});
-
 export const scheduleSettings = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const calendars = await ctx.db.query("calendars").collect();
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, { workspaceId }) => {
+    const calendars = await ctx.db
+      .query("calendars")
+      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+      .collect();
     calendars.sort((a, b) => b.updatedAt - a.updatedAt);
     return { timeZone: calendars[0]?.timezone ?? "America/New_York", calendarName: calendars[0]?.name ?? null };
   },
@@ -39,10 +41,13 @@ export const ensureContactByEmail = internalMutation({
   handler: async (ctx, { email, name }) => {
     const norm = email.trim().toLowerCase();
     const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
-    const existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_email", (q) => q.eq("email", norm))
-      .first();
+    const demoId = await demoWorkspaceId(ctx.db);
+    const existing = (
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_email", (q) => q.eq("email", norm))
+        .collect()
+    ).find((c) => (c.workspaceId ?? demoId) === workspaceId);
     if (existing) {
       if (!existing.workspaceId) {
         await ctx.db.patch(existing._id, { workspaceId });
@@ -124,13 +129,5 @@ export const addFollowUp = internalMutation({
       ...(contact ? { contactId: contact._id } : {}),
       ...(contact?.customerId ? { customerId: contact.customerId } : {}),
     });
-  },
-});
-
-export const getContact = internalQuery({
-  args: { contactId: v.id("contacts") },
-  handler: async (ctx, { contactId }) => {
-    const c = await ctx.db.get(contactId);
-    return c ? { _id: c._id, displayName: c.displayName, email: c.email ?? "", phone: c.phoneE164 ?? c.phone ?? "" } : null;
   },
 });
