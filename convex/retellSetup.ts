@@ -49,8 +49,8 @@ export const checkVoiceSetup = action({
     let numbers: string[];
     try {
       const retell = new Retell({ apiKey });
-      const list = await retell.phoneNumber.list();
-      numbers = list.map((n) => n.phone_number);
+      const page = await retell.phoneNumber.search({ limit: 1000 });
+      numbers = page.items.map((n) => n.phone_number);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return {
