@@ -3,10 +3,6 @@
     "frontend": {
       "routePrefix": "/",
       "framework": "nextjs"
-    },
-    "browser-use-runner": {
-      "entrypoint": "services/browser-use-runner",
-      "routePrefix": "/_browser-use-runner"
     }
   }
 }

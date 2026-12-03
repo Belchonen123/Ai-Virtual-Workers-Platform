@@ -77,7 +77,7 @@ This is a prototype **without sign-in**. Until that is added:
 
 - **Web app:** currently on Vercel. Set the variables from `.env.example`. `NEXT_PUBLIC_APP_URL` should be the public address of the site; if it is missing or set to localhost, the app falls back to the host's own address so social previews and links stay correct.
 - **Convex:** `npx convex deploy` after setting the production secrets in the Convex dashboard.
-- **Browser runner:** host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex.
+- **Browser runner:** host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex. It is not deployed to Vercel: it needs Chromium, which a Vercel function cannot run, and listing it as a second service in `vercel.json` made every Vercel build fail.
 
 ## License
 
