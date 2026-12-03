@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { requireApiAuth } from "@/lib/api-auth";
 import { toCsv } from "@/lib/csv";
-import { convexServer } from "@/lib/convex-server";
+import { convexServerForCaller } from "@/lib/convex-server";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   csvExportFilename,
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       idStrings !== undefined
         ? (idStrings as Id<"contacts">[])
         : undefined;
-    const client = convexServer();
+    const client = await convexServerForCaller();
     const rows = await client.query(api.contacts.listForExport, {
       from,
       to,

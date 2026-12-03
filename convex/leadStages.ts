@@ -1,4 +1,5 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query } from "./functions";
+import { callerWorkspaceDoc } from "./tenancy";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -37,10 +38,7 @@ const ALLOWED_COLORS = new Set([
 async function defaultWorkspaceForQuery(
   ctx: QueryCtx,
 ): Promise<Doc<"workspaces"> | null> {
-  return await ctx.db
-    .query("workspaces")
-    .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-    .unique();
+  return await callerWorkspaceDoc(ctx);
 }
 
 function virtualRows(

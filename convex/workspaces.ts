@@ -1,26 +1,28 @@
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, type MutationCtx, internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 
+import { callerWorkspaceId, getOrCreateCallerWorkspaceId } from "./tenancy";
+
 const DEFAULT_WORKSPACE_SLUG = "default";
 
-/** Used by mutations inserting tenant-scoped rows; keeps a single default workspace. */
+/**
+ * The workspace new rows belong to.
+ *
+ * Pass `anchor` (the task, worker or contact being worked on) whenever one exists:
+ * background jobs and webhooks run without a signed-in caller, and the anchor keeps
+ * their rows in the right workspace. Without an anchor this is the caller's own
+ * workspace: private when signed in, the shared demo when not.
+ */
 export async function getOrCreateDefaultWorkspaceId(
   ctx: MutationCtx,
+  anchor?: { workspaceId?: Id<"workspaces"> } | null,
 ): Promise<Id<"workspaces">> {
-  const existing = await ctx.db
-    .query("workspaces")
-    .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-    .unique();
-  if (existing) {
-    return existing._id;
+  if (anchor?.workspaceId) {
+    return anchor.workspaceId;
   }
-  const now = Date.now();
-  return await ctx.db.insert("workspaces", {
-    name: "Default",
-    slug: DEFAULT_WORKSPACE_SLUG,
-    createdAt: now,
-  });
+  return await getOrCreateCallerWorkspaceId(ctx);
 }
 
 export const getOrCreateDefault = internalMutation({
@@ -224,4 +226,31 @@ export const backfillDefaultWorkspace = mutation({
 
     return { workspaceId: wsId, patched };
   },
+});
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const getByIdInternal = internalQuery({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, { workspaceId }) => await ctx.db.get(workspaceId),
+});
+
+/** The caller's workspace: their own when signed in, the shared demo when not. */
+export const current = query({
+  args: {},
+  handler: async (ctx) => {
+    const id = await callerWorkspaceId(ctx);
+    const row = id ? await ctx.db.get(id) : null;
+    return row ? { _id: row._id, name: row.name, slug: row.slug, isDemo: !row.ownerId } : null;
+  },
+});
+
+/** Creates the signed-in account's private workspace the first time it is needed. */
+export const ensureMine = mutation({
+  args: {},
+  handler: async (ctx) => await getOrCreateCallerWorkspaceId(ctx),
+});
+
+/** For background jobs only: no workspace check, because they run without a signed-in caller. */
+export const callerWorkspaceIdInternal = internalQuery({
+  args: {},
+  handler: async (ctx) => await callerWorkspaceId(ctx),
 });

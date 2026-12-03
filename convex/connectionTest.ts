@@ -1,4 +1,4 @@
-import { query } from "./_generated/server";
+import { query } from "./functions";
 
 /**
  * Lightweight query to verify the Convex deployment is reachable from the app.

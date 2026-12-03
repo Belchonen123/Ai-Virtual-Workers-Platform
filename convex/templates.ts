@@ -1,4 +1,5 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query } from "./functions";
+import { callerWorkspaceDoc } from "./tenancy";
 import { v } from "convex/values";
 import { extractMergeFieldPaths } from "../lib/templateInterpolation";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
@@ -12,10 +13,7 @@ export const listForDefaultWorkspace = query({
     channel: v.optional(v.union(v.literal("email"), v.literal("sms"))),
   },
   handler: async (ctx, { channel }) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return [];
     }
@@ -41,10 +39,7 @@ export const get = query({
     if (!row) {
       return null;
     }
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws || row.workspaceId !== ws._id) {
       return null;
     }

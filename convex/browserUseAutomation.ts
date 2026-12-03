@@ -383,6 +383,9 @@ export const runPlainEnglishTask = action({
     workerId: v.optional(v.id("workers")),
   },
   handler: async (ctx, args): Promise<RunPlainEnglishTaskResult> => {
+    if (args.workerId && !(await ctx.runQuery(api.workers.get, { id: args.workerId }))) {
+      throw new Error("Worker not found");
+    }
     const trimmed = args.taskDescription.trim();
     if (!trimmed) {
       throw new Error("taskDescription is empty.");

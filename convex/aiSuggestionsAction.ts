@@ -3,7 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { LOW_EFFORT, pickModel } from "../lib/ai-models";
 
@@ -107,6 +107,11 @@ export const generateNextBestAction = action({
         error:
           "AI suggestions require ANTHROPIC_API_KEY on this Convex deployment.",
       };
+    }
+
+    // Checked read: a contact outside the caller's workspace looks like it does not exist.
+    if (!(await ctx.runQuery(api.contacts.detail, { contactId: args.contactId }))) {
+      return { ok: false as const, error: "Contact not found or has no workspace." };
     }
 
     if (args.forceRefresh !== true) {

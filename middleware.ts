@@ -1,15 +1,16 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
 /**
  * Optional gate for /admin. If `ADMIN_SECRET` is set in the Next.js environment,
  * visitors must open `/admin?key=<secret>` once; a cookie is set for subsequent visits.
  * Leave `ADMIN_SECRET` unset for fully open access (local dev only).
  */
-export function middleware(request: NextRequest) {
+function adminGate(request: NextRequest): NextResponse | undefined {
   const secret = process.env.ADMIN_SECRET?.trim();
   if (!secret) {
-    return NextResponse.next();
+    return undefined;
   }
 
   const keyParam = request.nextUrl.searchParams.get("key");
@@ -30,7 +31,7 @@ export function middleware(request: NextRequest) {
   }
 
   if (cookie === secret) {
-    return NextResponse.next();
+    return undefined;
   }
 
   return new NextResponse(
@@ -49,6 +50,23 @@ export function middleware(request: NextRequest) {
   );
 }
 
+/**
+ * Clerk runs on every page so the app knows who is signed in. No page requires an
+ * account: signed out you get the shared demo workspace, and the backend decides
+ * what each caller can see.
+ */
+export default clerkMiddleware((_auth, request) => {
+  const path = request.nextUrl.pathname;
+  if (path === "/admin" || path.startsWith("/admin/")) {
+    return adminGate(request);
+  }
+  return undefined;
+});
+
 export const config = {
-  matcher: ["/admin", "/admin/:path*"],
+  matcher: [
+    // Everything except Next internals and static files.
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    "/(api|trpc)(.*)",
+  ],
 };

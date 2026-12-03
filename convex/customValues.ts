@@ -1,4 +1,5 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query } from "./functions";
+import { callerWorkspaceDoc } from "./tenancy";
 import { v } from "convex/values";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
 
@@ -9,10 +10,7 @@ const jsonMap = v.record(v.string(), v.any());
 export const getForDefaultWorkspace = query({
   args: {},
   handler: async (ctx) => {
-    const ws = await ctx.db
-      .query("workspaces")
-      .withIndex("by_slug", (q) => q.eq("slug", DEFAULT_WORKSPACE_SLUG))
-      .unique();
+    const ws = await callerWorkspaceDoc(ctx);
     if (!ws) {
       return null;
     }

@@ -1,9 +1,6 @@
 import type { MutationCtx } from "./_generated/server";
-import {
-  internalMutation,
-  mutation,
-  query,
-} from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";

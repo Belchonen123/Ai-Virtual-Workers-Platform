@@ -2,6 +2,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { getOrCreateDefaultWorkspaceId } from "./workspaces";
+import { demoWorkspaceId } from "./tenancy";
 
 export const FOLLOW_UP_KIND = "post_call_follow_up";
 
@@ -76,7 +77,7 @@ export const claim = internalMutation({
       extractionSummary: "Checking whether the call promised an email.",
       payload: { stage: "planning" },
       capturedAt: Date.now(),
-      workspaceId: await getOrCreateDefaultWorkspaceId(ctx),
+      workspaceId: await getOrCreateDefaultWorkspaceId(ctx, task),
     });
   },
 });
@@ -124,7 +125,7 @@ export const resolveContact = internalMutation({
     if (!contact) return null;
     let workspaceId = contact.workspaceId;
     if (!workspaceId) {
-      workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+      workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(taskId));
       await ctx.db.patch(contact._id, { workspaceId, updatedAt: Date.now() });
     }
     return { contactId: contact._id, workspaceId };
@@ -133,9 +134,12 @@ export const resolveContact = internalMutation({
 
 /** The calendar bookings from calls land on, and its time zone (used to read "Tuesday at 2"). */
 export const scheduleContext = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const calendars = await ctx.db.query("calendars").collect();
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, { taskId }) => {
+    const task = await ctx.db.get(taskId);
+    const demoId = await demoWorkspaceId(ctx.db);
+    const workspaceId = task?.workspaceId ?? demoId;
+    const calendars = (await ctx.db.query("calendars").collect()).filter((c) => c.workspaceId === workspaceId);
     calendars.sort((a, b) => b.updatedAt - a.updatedAt);
     const cal = calendars[0];
     return { timeZone: cal?.timezone ?? "America/New_York", calendarName: cal?.name ?? null };
@@ -170,7 +174,7 @@ export const applySchedule = internalMutation({
       .first();
     const contact = callLog?.contactId ? await ctx.db.get(callLog.contactId) : null;
     const worker = await ctx.db.get(task.workerId);
-    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx);
+    const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, task);
     const now = Date.now();
     const who = args.personName.trim() || contact?.displayName || "the caller";
 

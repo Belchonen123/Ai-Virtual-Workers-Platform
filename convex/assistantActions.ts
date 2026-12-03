@@ -41,16 +41,21 @@ export const confirmProposal = action({
     const mode = resolveFollowUpMode(process.env.POST_CALL_FOLLOW_UP_MODE);
     const allowlist = parseAllowlist(process.env.POST_CALL_FOLLOW_UP_DEMO_ALLOWLIST);
     const demo = mode !== "live";
-    const contactId = args.contactId ? (args.contactId as Id<"contacts">) : undefined;
+    const ws = await ctx.runQuery(api.workspaces.current, {});
+    if (!ws) return { ok: false, message: "Your workspace is still being set up. Try again in a moment." };
+    // A contact id only counts if the caller can actually see that contact.
+    const contactId =
+      args.contactId && (await ctx.runQuery(api.contacts.detail, { contactId: args.contactId as Id<"contacts"> }))
+        ? (args.contactId as Id<"contacts">)
+        : undefined;
 
     try {
       switch (kind) {
         case "call": {
           const phone = normalizePhone(args.phone);
           if (!phone) return { ok: false, message: "That does not look like a phone number." };
-          const worker = await ctx.runQuery(internal.assistantStore.getWorker, {
-            workerId: args.workerId as Id<"workers">,
-          });
+          // Checked read: returns null for a worker outside the caller's workspace.
+          const worker = await ctx.runQuery(api.workers.get, { id: args.workerId as Id<"workers"> });
           if (!worker || worker.type.toLowerCase() !== "voice") {
             return { ok: false, message: "Pick a voice worker for a call." };
           }
@@ -68,7 +73,7 @@ export const confirmProposal = action({
         case "browser_task": {
           let workerId = args.workerId ? (args.workerId as Id<"workers">) : undefined;
           if (!workerId) {
-            const workers = await ctx.runQuery(internal.assistantStore.listWorkers, {});
+            const workers = await ctx.runQuery(internal.assistantStore.listWorkers, { workspaceId: ws._id });
             workerId = workers.find((w) => w.type === "browser")?.worker_id;
           }
           if (!workerId) return { ok: false, message: "Create a browser worker first." };
@@ -112,7 +117,7 @@ export const confirmProposal = action({
         }
 
         case "appointment": {
-          const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, {});
+          const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, { workspaceId: ws._id });
           const startAt = zonedLocalToUtcMs(args.startLocal, timeZone);
           if (startAt === null) return { ok: false, message: "I could not read that date and time." };
           const booked = await ctx.runMutation(internal.assistantStore.bookAppointment, {
@@ -126,7 +131,7 @@ export const confirmProposal = action({
         }
 
         case "follow_up": {
-          const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, {});
+          const { timeZone } = await ctx.runQuery(internal.assistantStore.scheduleSettings, { workspaceId: ws._id });
           const dueAt =
             (args.dueLocal ? zonedLocalToUtcMs(args.dueLocal, timeZone) : null) ??
             nextBusinessMorning(Date.now(), timeZone);

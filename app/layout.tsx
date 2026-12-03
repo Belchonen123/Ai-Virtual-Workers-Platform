@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
+import { ClerkProvider } from "@clerk/nextjs";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import { ConditionalPublicChatbot } from "@/components/public/ConditionalPublicChatbot";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -79,10 +80,12 @@ export default function RootLayout({
           {`(function(){try{var k='actualizer-theme',t=localStorage.getItem(k)||'dark',d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){document.documentElement.classList.add('dark');}})();`}
         </Script>
         <ThemeProvider>
-          <ConvexClientProvider>
-            {children}
-            <ConditionalPublicChatbot />
-          </ConvexClientProvider>
+          <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-up" afterSignOutUrl="/dashboard">
+            <ConvexClientProvider>
+              {children}
+              <ConditionalPublicChatbot />
+            </ConvexClientProvider>
+          </ClerkProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -3,7 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { LOW_EFFORT, pickModel } from "../lib/ai-models";
 
 const MAX_SOURCE_CHARS = 52_000;
@@ -88,16 +88,16 @@ function parseExtractJson(text: string): {
 export const runForTask = internalAction({
   args: { taskId: v.id("tasks") },
   handler: async (ctx, { taskId }) => {
-    const task = await ctx.runQuery(api.tasks.get, { id: taskId });
+    const task = await ctx.runQuery(internal.tasks.getInternal, { id: taskId });
     if (!task) {
       return;
     }
 
-    const worker = await ctx.runQuery(api.workers.get, { id: task.workerId });
-    const voiceLive = await ctx.runQuery(api.liveVoiceCall.getByTaskId, {
+    const worker = await ctx.runQuery(internal.workers.getInternal, { id: task.workerId });
+    const voiceLive = await ctx.runQuery(internal.liveVoiceCall.getByTaskIdInternal, {
       taskId,
     });
-    const expansion = await ctx.runQuery(api.tasks.expansionData, { taskId });
+    const expansion = await ctx.runQuery(internal.tasks.expansionDataInternal, { taskId });
     const captured = expansion.captured.filter(
       (c: (typeof expansion.captured)[number]) =>
         c.kind !== "task_structured_extract",

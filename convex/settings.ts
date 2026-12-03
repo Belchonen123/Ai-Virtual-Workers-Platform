@@ -1,4 +1,5 @@
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 
 const WEBHOOK_KEY = "outbound_webhook_url";
