@@ -9,20 +9,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { friendlyError } from "@/lib/friendly-error";
 
 const fieldClass =
   "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 const E164 = /^\+\d{10,15}$/;
-
-function getConvexErrorMessage(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === "object" && err !== null && "message" in err) {
-    const msg = (err as { message: unknown }).message;
-    if (typeof msg === "string") return msg;
-  }
-  return "Call could not be started. Check Convex env (Retell keys, caller number) and try again.";
-}
 
 type TestRunVoiceDialogProps = {
   open: boolean;
@@ -100,7 +92,12 @@ export function TestRunVoiceDialog({
         `/dashboard/calls/live/${encodeURIComponent(result.retellCallId)}`,
       );
     } catch (err) {
-      setError(getConvexErrorMessage(err));
+      setError(
+        friendlyError(
+          err,
+          "The call could not be started. Please try again.",
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -129,8 +126,8 @@ export function TestRunVoiceDialog({
           Test run — {workerName}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Dial a number with this worker&apos;s Retell agent. The run appears as
-          a queued voice task. Use E.164 (include + and country code).
+          This worker will call the number below. Include the country code,
+          for example +14155552671.
         </p>
 
         <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
