@@ -207,5 +207,12 @@ Rules:
       extractionSummary: parsed.summary,
       payload: { model, sourceChars: source.length },
     });
+
+    // If the agent promised to email something, send it (see postCallFollowUp.ts).
+    if (task.taskType === "voice" && task.status === "completed") {
+      await ctx.scheduler.runAfter(0, internal.postCallFollowUp.runForTask, {
+        taskId,
+      });
+    }
   },
 });

@@ -1,9 +1,28 @@
 "use node";
 
 import { v } from "convex/values";
-import { action, internalAction } from "./_generated/server";
+import { action, internalAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import {
+  browserUseCloudKey,
+  createCloudRun,
+  getCloudRun,
+  isTerminalRunStatus,
+  type CloudRun,
+} from "../lib/browser-use-cloud";
+
+const CLOUD_POLL_MS = 10_000;
+const CLOUD_MAX_POLLS = 54; // about 9 minutes
+
+function cloudTask(description: string): string {
+  return `${description}\n\nWhen you finish, report what you did and the information you found.`;
+}
+
+function cloudExtract(run: CloudRun): string | null {
+  if (run.result) return run.result;
+  return run.output == null ? null : JSON.stringify(run.output);
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -93,6 +112,95 @@ async function callRunner(body: {
   };
 }
 
+type BrowserJobOutcome = {
+  success: boolean | null;
+  extractedData: string | null;
+  errors: string[];
+  stepCount: number;
+  screenshotCount: number;
+};
+
+/** Closes out a browser task the same way for the cloud and the self-hosted runner. */
+async function finishBrowserJob(
+  ctx: ActionCtx,
+  taskId: Id<"tasks">,
+  workerId: Id<"workers">,
+  core: BrowserJobOutcome,
+): Promise<void> {
+  const failed = core.success === false;
+  await ctx.runMutation(internal.tasks.finishBrowserRunTask, {
+    taskId,
+    status: failed ? "failed" : "completed",
+    transcript: core.extractedData ?? undefined,
+    errorMessage: failed ? (core.errors[0] ?? "Browser task unsuccessful") : undefined,
+  });
+  await ctx.runMutation(internal.capturedData.insertBrowserUseCapture, {
+    workerId,
+    taskId,
+    label: "Browser Use extraction",
+    payload: core,
+  });
+  await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
+    taskId,
+    phase: failed ? "failed" : "completed",
+    actionLine: failed ? (core.errors[0] ?? "Run unsuccessful").slice(0, 240) : "Run finished",
+    appendLog: failed
+      ? `\n[${new Date().toISOString()}] Failed: ${core.errors[0] ?? "unknown"}\n`
+      : `\n[${new Date().toISOString()}] Completed\n`,
+  });
+  await ctx.scheduler.runAfter(0, internal.taskStructuredExtract.runForTask, { taskId });
+}
+
+/** Checks a Browser Use Cloud run and reschedules itself until it ends. */
+export const pollCloudRun = internalAction({
+  args: {
+    taskId: v.id("tasks"),
+    workerId: v.id("workers"),
+    runId: v.string(),
+    attempt: v.number(),
+  },
+  handler: async (ctx, { taskId, workerId, runId, attempt }): Promise<void> => {
+    const key = browserUseCloudKey();
+    let run: CloudRun = { status: "", result: null, output: null, error: null, liveUrl: null };
+    try {
+      if (!key) throw new Error("BROWSER_USE_API_KEY was removed while the run was in progress.");
+      run = await getCloudRun(key, runId);
+    } catch (err) {
+      run = { ...run, status: key ? "" : "failed", error: err instanceof Error ? err.message : String(err) };
+    }
+
+    if (!isTerminalRunStatus(run.status)) {
+      if (attempt < CLOUD_MAX_POLLS) {
+        if (attempt === 1 && run.liveUrl) {
+          await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
+            taskId,
+            phase: "running",
+            actionLine: "Running on Browser Use Cloud…",
+            appendLog: `Live view: ${run.liveUrl}\n`,
+          });
+        }
+        await ctx.scheduler.runAfter(CLOUD_POLL_MS, internal.browserUseAutomation.pollCloudRun, {
+          taskId,
+          workerId,
+          runId,
+          attempt: attempt + 1,
+        });
+        return;
+      }
+      run = { ...run, status: "failed", error: "The browser run did not finish in time." };
+    }
+
+    const ok = run.status === "completed";
+    await finishBrowserJob(ctx, taskId, workerId, {
+      success: ok,
+      extractedData: cloudExtract(run),
+      errors: ok ? [] : [run.error ?? `Browser run ${run.status}`],
+      stepCount: 0,
+      screenshotCount: 0,
+    });
+  },
+});
+
 export const runBrowserUseJob = internalAction({
   args: {
     taskId: v.id("tasks"),
@@ -112,6 +220,36 @@ export const runBrowserUseJob = internalAction({
             taskId: args.taskId,
           }
         : undefined;
+
+    // Preferred path: Browser Use Cloud (browser-use.com). The run is started here
+    // and `pollCloudRun` finishes the task, so no action stays open while it works.
+    const cloudKey = browserUseCloudKey();
+    if (cloudKey) {
+      try {
+        const runId = await createCloudRun(cloudKey, { task: cloudTask(args.taskDescription) });
+        await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
+          taskId: args.taskId,
+          phase: "running",
+          actionLine: "Running on Browser Use Cloud…",
+          appendLog: `[${new Date().toISOString()}] Started on Browser Use Cloud (run ${runId})\n`,
+        });
+        await ctx.scheduler.runAfter(CLOUD_POLL_MS, internal.browserUseAutomation.pollCloudRun, {
+          taskId: args.taskId,
+          workerId: args.workerId,
+          runId,
+          attempt: 1,
+        });
+      } catch (err) {
+        await finishBrowserJob(ctx, args.taskId, args.workerId, {
+          success: false,
+          extractedData: null,
+          errors: [err instanceof Error ? err.message : String(err)],
+          stepCount: 0,
+          screenshotCount: 0,
+        });
+      }
+      return;
+    }
 
     await ctx.runMutation(internal.browserRuns.patchBrowserLiveSession, {
       taskId: args.taskId,
@@ -183,7 +321,8 @@ export const runBrowserUseJob = internalAction({
 });
 
 /**
- * Runs Browser Use (open-source TypeScript port + Playwright) **via your self-hosted runner**.
+ * Runs a plain-English browser task. With **`BROWSER_USE_API_KEY`** set it runs on Browser Use Cloud
+ * (browser-use.com); otherwise it falls back to the self-hosted runner described below.
  *
  * With **`workerId`**: creates a task + live session, returns `{ taskId }` immediately, and runs the
  * job in the background (subscribe on `/dashboard/browser/live/[taskId]`). Step screenshots and
@@ -228,6 +367,24 @@ export const runPlainEnglishTask = action({
         headless,
       });
       return { taskId: browserTaskId };
+    }
+
+    const cloudKey = browserUseCloudKey();
+    if (cloudKey) {
+      const runId = await createCloudRun(cloudKey, { task: cloudTask(trimmed) });
+      let run = await getCloudRun(cloudKey, runId);
+      for (let i = 0; i < CLOUD_MAX_POLLS && !isTerminalRunStatus(run.status); i++) {
+        await new Promise((resolve) => setTimeout(resolve, CLOUD_POLL_MS));
+        run = await getCloudRun(cloudKey, runId);
+      }
+      const ok = run.status === "completed";
+      return {
+        success: ok,
+        extractedData: cloudExtract(run),
+        screenshots: [],
+        errors: ok ? [] : [run.error ?? "The browser run did not finish."],
+        stepCount: 0,
+      };
     }
 
     return await callRunner({

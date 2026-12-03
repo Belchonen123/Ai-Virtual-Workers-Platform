@@ -422,7 +422,9 @@ export const startSimulatedRun = action({
 
     const runnerUrl = process.env.BROWSER_USE_RUNNER_URL?.trim();
     const runnerSecret = process.env.BROWSER_USE_RUNNER_SECRET?.trim();
-    if (runnerUrl && runnerSecret) {
+    // Browser Use Cloud (browser-use.com) is preferred; the self-hosted runner is the fallback.
+    const cloudKey = process.env.BROWSER_USE_API_KEY?.trim();
+    if (cloudKey || (runnerUrl && runnerSecret)) {
       const taskDescription = browserQuickRunTaskDescription(worker);
       if (!taskDescription.trim()) {
         throw new Error(
