@@ -46,6 +46,74 @@ function previewObjectives(
   return raw.filter((x): x is string => typeof x === "string" && x.length > 0);
 }
 
+type StartStage = "worker" | "script" | "dialing" | "browser";
+
+const VOICE_STEPS: { id: StartStage; label: string; hint: string }[] = [
+  { id: "worker", label: "Creating your worker", hint: "A second or two." },
+  { id: "script", label: "Writing what it will say", hint: "Usually 10 to 20 seconds. It is turning your scenario into a phone script." },
+  { id: "dialing", label: "Dialing your phone", hint: "Your phone should ring in a few seconds." },
+];
+const BROWSER_STEPS: { id: StartStage; label: string; hint: string }[] = [
+  { id: "worker", label: "Creating your worker", hint: "A second or two." },
+  { id: "browser", label: "Opening a browser", hint: "A few seconds, then you will see it live." },
+];
+
+/** Step-by-step progress while the demo starts, with a running clock. */
+function StartProgress({ stage, voice }: { stage: StartStage; voice: boolean }) {
+  const steps = voice ? VOICE_STEPS : BROWSER_STEPS;
+  const current = Math.max(0, steps.findIndex((s) => s.id === stage));
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="rounded-lg border border-border/60 bg-muted/15 px-4 py-3" role="status" aria-live="polite">
+      <ol className="space-y-2">
+        {steps.map((s, i) => {
+          const done = i < current;
+          const active = i === current;
+          return (
+            <li key={s.id} className="flex items-start gap-3 text-sm">
+              <span
+                className={cn(
+                  "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium",
+                  done
+                    ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : active
+                      ? "border-primary/60 text-primary"
+                      : "border-border/70 text-muted-foreground",
+                )}
+                aria-hidden
+              >
+                {done ? (
+                  "✓"
+                ) : active ? (
+                  <span className="size-2.5 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
+                ) : (
+                  i + 1
+                )}
+              </span>
+              <span className={cn(active ? "text-foreground" : "text-muted-foreground")}>
+                <span className={cn(active && "font-medium")}>{s.label}</span>
+                {done ? <span className="sr-only"> (done)</span> : null}
+                {active ? <span className="block text-xs text-muted-foreground">{s.hint}</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-3 text-xs text-muted-foreground">
+        {seconds < 45
+          ? `${seconds}s so far. Keep this page open.`
+          : `${seconds}s so far. This is taking longer than usual, but it is still working.`}
+      </p>
+    </div>
+  );
+}
+
 export function DemoMarketingPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -56,6 +124,8 @@ export function DemoMarketingPage() {
   const [customScenario, setCustomScenario] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Which part of starting the demo is running, so the visitor is never left guessing. */
+  const [stage, setStage] = useState<StartStage | null>(null);
   const [retellCallId, setRetellCallId] = useState<string | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 
@@ -182,6 +252,7 @@ export function DemoMarketingPage() {
     }
 
     setBusy(true);
+    setStage("worker");
     try {
       const sessionId = await createDemo({
         kind: template ? "template" : "custom",
@@ -228,7 +299,9 @@ export function DemoMarketingPage() {
       });
 
       if (type === "voice") {
+        setStage("script");
         await provisionVoice({ workerId });
+        setStage("dialing");
         const out = await startCall({
           workerId,
           toNumber: phone.trim(),
@@ -244,6 +317,7 @@ export function DemoMarketingPage() {
         setRetellCallId(out.retellCallId);
         setStep("live");
       } else {
+        setStage("browser");
         const out = await runBrowser({
           workerId,
           triggerSource: "public_demo",
@@ -264,6 +338,7 @@ export function DemoMarketingPage() {
       );
     } finally {
       setBusy(false);
+      setStage(null);
     }
   }
 
@@ -637,8 +712,8 @@ export function DemoMarketingPage() {
                     </h2>
                     <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
                       {template?.type === "browser"
-                        ? "We&apos;ll create a temporary browser worker and start a live Playwright run—you&apos;ll watch the real automation on the next screen."
-                        : "We&apos;ll place a test call to your number using a fresh demo worker."}
+                        ? "We'll create a temporary browser worker and start a live browser run. You'll watch the real automation on the next screen."
+                        : "We'll place a test call to your number using a fresh demo worker."}
                     </p>
                   </div>
                   <div className="space-y-2 rounded-lg border border-border/60 bg-muted/15 px-4 py-3 text-sm">
@@ -662,6 +737,9 @@ export function DemoMarketingPage() {
                       ? "Start the live Playwright automation?"
                       : "Place the test call now?"}
                   </p>
+                  {stage ? (
+                    <StartProgress stage={stage} voice={template?.type !== "browser"} />
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -686,7 +764,7 @@ export function DemoMarketingPage() {
                       }
                     >
                       {busy
-                        ? "Starting…"
+                        ? "Working…"
                         : template?.type === "browser"
                           ? "Start browser run"
                           : "Place test call"}

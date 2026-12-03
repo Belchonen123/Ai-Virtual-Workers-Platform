@@ -5,7 +5,7 @@ import Retell from "retell-sdk";
 import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { api, internal } from "./_generated/api";
-import { pickModel } from "../lib/ai-models";
+import { LOW_EFFORT, pickModel } from "../lib/ai-models";
 
 const DEFAULT_RETELL_VOICE = "retell-Cimo";
 
@@ -85,8 +85,13 @@ export const createAgentFromWorkerDescription = action({
 
     const anthropicKey = requireEnv("ANTHROPIC_API_KEY");
     const retellKey = requireEnv("RETELL_API_KEY");
-    const model =
-      pickModel("quality", process.env.ANTHROPIC_MODEL);
+    // A visitor is waiting on the public demo, so a demo worker's script is written by
+    // the faster model at low effort. Workers you build yourself keep the best model.
+    const isDemoWorker =
+      (worker.configuration as { demo?: unknown } | undefined)?.demo === true;
+    const model = isDemoWorker
+      ? pickModel("standard", process.env.ANTHROPIC_MODEL)
+      : pickModel("quality", process.env.ANTHROPIC_MODEL);
     const voiceId =
       process.env.RETELL_DEFAULT_VOICE_ID?.trim() || DEFAULT_RETELL_VOICE;
 
@@ -105,6 +110,7 @@ export const createAgentFromWorkerDescription = action({
     const msg = await anthropic.messages.create({
       model,
       max_tokens: 12_000,
+      ...(isDemoWorker ? { output_config: LOW_EFFORT } : {}),
       messages: [
         {
           role: "user",
