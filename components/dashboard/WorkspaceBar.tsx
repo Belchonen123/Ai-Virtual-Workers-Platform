@@ -19,6 +19,7 @@ export function WorkspaceBar() {
   const { isAuthenticated } = useConvexAuth();
   const workspace = useQuery(api.workspaces.current, {});
   const ensureMine = useMutation(api.workspaces.ensureMine);
+  const ensureDefaults = useMutation(api.workspaces.ensureDefaults);
 
   // A new account has no workspace until its first visit; create it once the backend sees the session.
   useEffect(() => {
@@ -26,6 +27,16 @@ export function WorkspaceBar() {
       void ensureMine({});
     }
   }, [isAuthenticated, workspace, ensureMine]);
+
+  // A private workspace starts with one calendar, in the visitor's own time zone,
+  // so a time agreed on a call has somewhere to land.
+  const workspaceId = workspace?._id;
+  const isPrivate = workspace ? !workspace.isDemo : false;
+  useEffect(() => {
+    if (isAuthenticated && workspaceId && isPrivate) {
+      void ensureDefaults({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    }
+  }, [isAuthenticated, workspaceId, isPrivate, ensureDefaults]);
 
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card px-3.5 py-2.5">

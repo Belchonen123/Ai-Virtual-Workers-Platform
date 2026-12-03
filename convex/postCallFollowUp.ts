@@ -89,7 +89,8 @@ Rules:
 - researchQuery: if a product list, catalog or quote was promised, the products to list, with any quantity or use the person mentioned (e.g. "vacuum cleaners for resale, about 5 units a month"). Otherwise "".
 - appointmentLocal: only if both sides agreed a specific day AND time for a meeting, visit, demo or call, give it as YYYY-MM-DDTHH:mm in the local time zone, worked out from the "Now" line. If the day or the time is vague or was not agreed, use "". appointmentPurpose: a few words on what it is for.
 - callbackRequested: true if the agent said someone would call or get back to the person, or the person asked to be called back. callbackLocal: the time for that as YYYY-MM-DDTHH:mm if a specific one was given, else "". callbackNote: what to cover, in a few words.
-- Use only what was said. Never copy bracketed placeholders.`;
+- Use only what was said. Never copy bracketed placeholders.
+- Work out dates silently. Your whole reply must be the JSON object and nothing else.`;
 
 const DRAFT_SYSTEM = `You write the follow-up email an AI voice agent promised during a phone call.
 Return ONLY valid JSON, no fences:
@@ -101,7 +102,9 @@ Rules:
 - If a product list is provided, it is inserted right after the first paragraph. It holds current public retail listings gathered for reference. Refer to it ("the list below") without repeating its items or prices, and do not say these items are in stock or available from us.
 - Never invent prices, discounts, stock, delivery dates, addresses, phone numbers or links. Business pricing is confirmed by a specialist; say so if a quote was promised.
 - Close with the next step that was agreed on the call (for example, when a specialist will follow up).
-- signoff: the agent's name and company on separate lines, if known.`;
+- If an appointment was booked, state its day and time exactly as given in "Appointment booked", say what it is for, and invite them to reply if the time needs to change.
+- signoff: the agent's name and company on separate lines, if known.
+- Your whole reply must be the JSON object and nothing else.`;
 
 async function setStatus(
   ctx: ActionCtx,
@@ -167,6 +170,12 @@ export const runForTask = internalAction({
     });
     if (callbackDueAt && scheduleFields["Follow-up"]) {
       scheduleFields["Follow-up"] += `, due ${formatInZone(callbackDueAt, schedule.timeZone)}`;
+    }
+
+    // A booked time deserves a written confirmation even if nobody said "I'll email you".
+    const bookedNow = (scheduleFields.Calendar ?? "").startsWith("Booked");
+    if (bookedNow && !plan.promised && (isValidEmail(plan.recipientEmail) || isValidEmail(info.contact?.email))) {
+      plan = { ...plan, promised: true, what: "a confirmation of the appointment" };
     }
 
     if (!plan.promised) {
@@ -370,6 +379,10 @@ async function finish(
   const demo = currentMode !== "live";
   const info = await ctx.runQuery(internal.postCallFollowUpStore.context, { taskId });
   const fields: Record<string, string> = { To: to, Promised: plan.what, Mode: currentMode };
+  const row = await ctx.runQuery(internal.postCallFollowUpStore.getRow, { rowId });
+  const calendarLine =
+    ((row?.payload as { scheduleFields?: Record<string, string> } | undefined)?.scheduleFields ?? {}).Calendar ?? "";
+  const booked = calendarLine.startsWith("Booked") ? calendarLine.slice("Booked".length).trim() : "";
   if (items.length) fields["Product list"] = `${items.length} items from a browser worker`;
   else if (researchNote) fields["Product list"] = researchNote;
 
@@ -379,7 +392,7 @@ async function finish(
   try {
     const draftText = await askClaude(
       DRAFT_SYSTEM,
-      `What was promised: ${plan.what}\nRecipient name: ${plan.recipientName || "unknown"}\nAgent name: ${plan.senderName || "unknown"}\nCompany: ${plan.senderCompany || "unknown"}\nProduct list provided: ${items.length ? `yes, ${items.length} items` : "no"}\n\n--- Transcript ---\n${(info?.transcript ?? "").slice(0, 40_000)}`,
+      `What was promised: ${plan.what}\nAppointment booked: ${booked || "none"}\nRecipient name: ${plan.recipientName || "unknown"}\nAgent name: ${plan.senderName || "unknown"}\nCompany: ${plan.senderCompany || "unknown"}\nProduct list provided: ${items.length ? `yes, ${items.length} items` : "no"}\n\n--- Transcript ---\n${(info?.transcript ?? "").slice(0, 40_000)}`,
       2000,
     );
     const draft = parseFollowUpDraft(draftText);

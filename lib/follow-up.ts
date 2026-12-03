@@ -72,12 +72,19 @@ export function deliveryDecision(args: {
   };
 }
 
-function stripFences(text: string): string {
+/**
+ * Pulls the JSON object out of a model reply. Models sometimes put a sentence of
+ * working-out before the object or wrap it in a code fence; neither should break us.
+ */
+export function extractJsonObject(text: string): string {
   let t = text.trim();
   if (t.startsWith("```")) {
     t = t.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/i, "");
   }
-  return t;
+  if (t.startsWith("{")) return t;
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  return start >= 0 && end > start ? t.slice(start, end + 1) : t;
 }
 
 function str(value: unknown, max: number): string {
@@ -114,7 +121,7 @@ function localTime(value: unknown): string {
 }
 
 export function parseFollowUpPlan(text: string): FollowUpPlan {
-  const parsed = JSON.parse(stripFences(text)) as unknown;
+  const parsed = JSON.parse(extractJsonObject(text)) as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Follow-up plan is not a JSON object");
   }
@@ -164,7 +171,7 @@ export function parseCatalogItems(value: unknown): CatalogItem[] {
 export type FollowUpDraft = { subject: string; greeting: string; paragraphs: string[]; signoff: string };
 
 export function parseFollowUpDraft(text: string): FollowUpDraft {
-  const parsed = JSON.parse(stripFences(text)) as unknown;
+  const parsed = JSON.parse(extractJsonObject(text)) as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("Follow-up draft is not a JSON object");
   }
