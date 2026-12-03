@@ -341,7 +341,7 @@ export async function promoteStructuredExtractToContact(
     });
   }
 
-  await linkContactToCompanyAccount(ctx, args.contactId);
+  await linkContactToCompanyAccount(ctx, args.contactId, args.taskId);
 }
 
 /**
@@ -349,10 +349,15 @@ export async function promoteStructuredExtractToContact(
  * and that the contact's calls and captured rows roll up to it. Creates the account
  * when it does not exist. A demo contact follows its latest company; any other
  * contact keeps the account it already has.
+ *
+ * A real contact is one person, so all of their calls belong to the account. A demo
+ * contact stands in for a different made-up person on each call, so only the call
+ * that named this company (`taskId`) is attributed to it.
  */
 export async function linkContactToCompanyAccount(
   ctx: MutationCtx,
   contactId: Id<"contacts">,
+  taskId?: Id<"tasks">,
 ): Promise<Id<"customers"> | null> {
   const contact = await ctx.db.get(contactId);
   const companyName = contact?.company?.trim();
@@ -386,9 +391,16 @@ export async function linkContactToCompanyAccount(
       .query("callLogs")
       .withIndex("by_contactId_startedAt", (q) => q.eq("contactId", contactId))
       .collect();
+    const perCall = isDemoContact(contact);
+    const belongs = (rowTaskId: Id<"tasks"> | undefined) =>
+      !perCall || (taskId !== undefined && rowTaskId === taskId);
     for (const call of calls) {
-      if (call.customerId !== customerId) {
-        await ctx.db.patch(call._id, { customerId });
+      if (belongs(call.taskId)) {
+        if (call.customerId !== customerId) {
+          await ctx.db.patch(call._id, { customerId });
+        }
+      } else if (call.customerId === customerId) {
+        await ctx.db.patch(call._id, { customerId: undefined });
       }
     }
     const captured = await ctx.db
@@ -396,8 +408,12 @@ export async function linkContactToCompanyAccount(
       .withIndex("by_contactId_capturedAt", (q) => q.eq("contactId", contactId))
       .collect();
     for (const row of captured) {
-      if (row.customerId !== customerId) {
-        await ctx.db.patch(row._id, { customerId });
+      if (belongs(row.taskId)) {
+        if (row.customerId !== customerId) {
+          await ctx.db.patch(row._id, { customerId });
+        }
+      } else if (row.customerId === customerId) {
+        await ctx.db.patch(row._id, { customerId: undefined });
       }
     }
     await recomputeCustomerStats(ctx, customerId);
