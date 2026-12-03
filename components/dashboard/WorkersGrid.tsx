@@ -126,13 +126,6 @@ export function WorkersGrid({
     }
 
     if (t === "voice") {
-      if (!hasRetell) {
-        toast.message("Provision Retell first", {
-          description:
-            "Create a voice agent for this worker before running a call from the grid.",
-        });
-        return;
-      }
       if (VOICE_QUICK_PHONE && E164.test(VOICE_QUICK_PHONE)) {
         setRunningWorkerId(workerId);
         try {
@@ -140,9 +133,12 @@ export function WorkersGrid({
             workerId,
             toNumber: VOICE_QUICK_PHONE,
           });
-          toast.success("Outbound call started", {
-            description: `${name} · ${VOICE_QUICK_PHONE}`,
-          });
+          toast.success(
+            hasRetell ? "Outbound call started" : "Voice agent set up, call started",
+            {
+              description: `${name} · ${VOICE_QUICK_PHONE}`,
+            },
+          );
           router.push(
             `/dashboard/calls/live/${encodeURIComponent(result.retellCallId)}`,
           );

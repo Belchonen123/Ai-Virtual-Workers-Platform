@@ -359,18 +359,18 @@ function WorkerDetailTabs({
         ) : (
           <div className="space-y-3 text-sm text-muted-foreground">
             <p>
-              Voice workers use Retell. Agent id:{" "}
-              <span className="font-mono text-foreground">
-                {worker.retellAgentId ?? "—"}
-              </span>
+              {worker.retellAgentId?.trim()
+                ? "The voice agent for this worker is set up and ready to call."
+                : "The voice agent is set up automatically from the description the first time this worker places a call. That first call takes a few seconds longer to start."}
             </p>
-            <p>
-              Provision an agent from the worker description via Convex action{" "}
-              <code className="rounded bg-muted px-1 font-mono text-xs">
-                workerVoiceAgent.createAgentFromWorkerDescription
-              </code>
-              .
-            </p>
+            {worker.retellAgentId?.trim() ? (
+              <p className="text-xs">
+                Agent id:{" "}
+                <span className="font-mono text-foreground">
+                  {worker.retellAgentId}
+                </span>
+              </p>
+            ) : null}
             <pre className="max-h-48 overflow-auto rounded-lg border border-border/50 bg-muted/20 p-3 text-[11px] text-foreground">
               {JSON.stringify(worker.configuration, null, 2)}
             </pre>
@@ -479,11 +479,10 @@ export function WorkerDetailPage({ workerId }: WorkerDetailPageProps) {
             {isVoiceWorker ? (
               <button
                 type="button"
-                disabled={!hasRetellAgent}
                 title={
                   hasRetellAgent
                     ? "Place a test outbound call with this worker"
-                    : "Create a Retell agent for this worker before running test calls."
+                    : "Sets up the voice agent, then places a test call"
                 }
                 className={cn(buttonVariants({ variant: "secondary", size: "sm" }))}
                 onClick={() => setTestRunOpen(true)}
