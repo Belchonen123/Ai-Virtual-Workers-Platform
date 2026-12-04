@@ -103,19 +103,18 @@ export default function DocsPage() {
           </p>
           <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
             <p className="font-medium text-amber-950 dark:text-amber-100">
-              No authentication yet
+              This demo&apos;s API is open
             </p>
             <p className="mt-1 leading-relaxed text-muted-foreground">
-              These endpoints are open for local development and internal prototypes.{" "}
-              <strong className="font-medium text-foreground">Do not expose</strong> a
-              deployment with customer data on the public internet until API keys and
-              auth are added.
+              On this site the endpoints need no key and work on the{" "}
+              <strong className="font-medium text-foreground">shared demo workspace</strong>,
+              the same made-up data everyone sees in the dashboard. They do not reach
+              private workspaces. If you host your own copy, set{" "}
+              <code className={code}>REQUIRE_API_AUTH=1</code> and send a key in an{" "}
+              <code className={code}>x-api-key</code> or{" "}
+              <code className={code}>Authorization: Bearer</code> header.
             </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Requires <code className={code}>NEXT_PUBLIC_CONVEX_URL</code> in the Next.js
-            environment so the app can reach your Convex deployment.
-          </p>
           <nav aria-label="API sections" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <a className="text-primary underline-offset-4 hover:underline" href="#tasks-list">
               List tasks
@@ -296,12 +295,14 @@ export default function DocsPage() {
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
             Configure the workspace webhook URL on{" "}
-            <Link href="/settings" className="font-medium text-primary underline-offset-4 hover:underline">
-              /settings
-            </Link>{" "}
-            (same storage as Dashboard → Settings). Convex sends HTTP{" "}
+            <Link href="/dashboard/settings" className="font-medium text-primary underline-offset-4 hover:underline">
+              Dashboard → Settings
+            </Link>
+            . Actualizer sends HTTP{" "}
             <strong className="font-medium text-foreground">POST</strong> with JSON to that
-            URL—no auth headers yet.
+            URL. Each request carries an <code className={code}>X-Webhook-Signature</code>{" "}
+            header: <code className={code}>sha256=</code> followed by the HMAC-SHA256 of the
+            raw body, keyed with the signing secret shown in Settings.
           </p>
           <div className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-5 text-sm">
             <div>
@@ -341,7 +342,7 @@ export default function DocsPage() {
           </p>
           <ul className="mt-4 flex flex-wrap gap-4 text-sm">
             <li>
-              <Link href="/settings" className="text-primary underline-offset-4 hover:underline">
+              <Link href="/dashboard/settings" className="text-primary underline-offset-4 hover:underline">
                 Webhook settings
               </Link>
             </li>

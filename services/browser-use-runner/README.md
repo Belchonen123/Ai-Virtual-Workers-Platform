@@ -49,7 +49,7 @@ These names show up across **Convex** and the **runner** (e.g. Fly.io):
 | **`BROWSER_LIVE_INGEST_URL`** | Convex dashboard | Usually `https://<deployment>.convex.site/browser-live-step` for live step updates (`X-Browser-Live-Secret`). |
 | **`ANTHROPIC_API_KEY`** | **Runner only** (Fly secrets) | Claude API key; the agent runs inside this Node process, not in Convex. |
 
-Optional on the runner: **`BROWSER_USE_ANTHROPIC_MODEL`** (default `claude-sonnet-4-20250514`).
+Optional on the runner: **`BROWSER_USE_ANTHROPIC_MODEL`** (default `claude-sonnet-5-5`).
 
 ## Docker
 

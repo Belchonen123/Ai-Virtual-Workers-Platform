@@ -246,7 +246,7 @@ export function DemoMarketingPage() {
       !retellOutbound.hasCallerId
     ) {
       setError(
-        "Outbound caller ID is not configured. Set RETELL_OUTBOUND_FROM_NUMBER (E.164 number from Retell) in `.env.local`, run `npm run convex:env:push`, and restart `npx convex dev`.",
+        "Voice demos are switched off right now: this site has no phone number to call from. Try a browser demo instead, or contact us.",
       );
       return;
     }
@@ -334,7 +334,7 @@ export function DemoMarketingPage() {
       setError(
         e instanceof Error
           ? e.message
-          : "Demo could not start. Ensure Convex env has Retell + Anthropic keys for voice demos.",
+          : "The demo could not start. Please try again, or try a browser demo.",
       );
     } finally {
       setBusy(false);
@@ -372,17 +372,11 @@ export function DemoMarketingPage() {
               See a Virtual Worker in Action.
             </h1>
             <p className="max-w-2xl text-pretty text-muted-foreground leading-relaxed sm:text-lg">
-              You talk on the phone; the agent listens and follows your script.
-              Structured fields from the conversation appear beside the
-              transcript—those same rows are what you sync to your CRM (Salesforce,
-              HubSpot, or your own API). Voice needs Retell + Anthropic on Convex
-              and{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">
-                RETELL_OUTBOUND_FROM_NUMBER
-              </code>
-              . Browser runs use Playwright (Browser Use) against real pages—with the
-              right Convex + runner env, you get live steps and portal captures the
-              same way—no phone required.
+              Describe a job in plain English. A voice worker calls your
+              phone and follows your script; a browser worker opens real web
+              pages and does the task while you watch. Either way, the
+              transcript or live steps appear next to the details the worker
+              captured, ready to send to your own systems by webhook or API.
             </p>
           </header>
 
@@ -392,22 +386,11 @@ export function DemoMarketingPage() {
               className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground"
             >
               <p className="font-medium text-amber-950 dark:text-amber-100">
-                Voice calls are blocked until outbound caller ID is set
+                Voice demos are switched off right now
               </p>
               <p className="mt-1 text-muted-foreground leading-relaxed">
-                Add{" "}
-                <code className="rounded bg-background/80 px-1 py-px text-xs">
-                  RETELL_OUTBOUND_FROM_NUMBER=+1…
-                </code>{" "}
-                to{" "}
-                <code className="rounded bg-background/80 px-1 py-px text-xs">
-                  .env.local
-                </code>
-                , then run{" "}
-                <code className="rounded bg-background/80 px-1 py-px text-xs">
-                  npm run convex:env:push
-                </code>{" "}
-                so Convex receives it. Browser demos still work without this.
+                This site has no phone number to call from at the moment.
+                Browser demos still work.
               </p>
             </div>
           ) : null}
@@ -418,10 +401,9 @@ export function DemoMarketingPage() {
             Live demo
           </p>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            The strip above the board explains the story: your call → fields we
-            extract → the payloads your CRM integration receives. Left: live
-            speech as text. Right: structured captures you map to leads,
-            contacts, or tickets.
+            Left: the call as text, while it happens. Right: the details the
+            worker captured, which is what your own systems receive by webhook
+            or API.
           </p>
         </div>
       )}
@@ -644,7 +626,7 @@ export function DemoMarketingPage() {
                   template.demoWalkthroughBullets.length > 0 ? (
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        What this Playwright run does
+                        What this browser run does
                       </p>
                       <ul className="mt-2 list-inside list-disc space-y-1.5 text-sm text-foreground leading-relaxed">
                         {template.demoWalkthroughBullets.map((line) => (
@@ -665,9 +647,8 @@ export function DemoMarketingPage() {
                       <span className="font-medium text-foreground">
                         real browser automation
                       </span>{" "}
-                      run: Playwright drives the session (Browser Use), live steps and
-                      screenshots stream here—same CRM / webhook capture pattern as
-                      voice.
+                      run on Browser Use. Live steps and screenshots stream here, and
+                      the captured details are saved the same way as a voice call.
                     </p>
                   ) : (
                     <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3 text-sm leading-relaxed">
@@ -677,8 +658,8 @@ export function DemoMarketingPage() {
                       <p className="mt-1 text-muted-foreground">
                         You&apos;ll get a two-column board: your words as transcript,
                         and structured captures beside it. Those capture payloads are
-                        what sync to Salesforce, HubSpot, or your API—no retyping from
-                        the recording.
+                        what your own systems receive by webhook or API, so nobody
+                        retypes from the recording.
                       </p>
                     </div>
                   )}
@@ -734,7 +715,7 @@ export function DemoMarketingPage() {
                   </div>
                   <p className="text-sm font-medium text-foreground">
                     {template?.type === "browser"
-                      ? "Start the live Playwright automation?"
+                      ? "Start the live browser run?"
                       : "Place the test call now?"}
                   </p>
                   {stage ? (
@@ -828,8 +809,8 @@ export function DemoMarketingPage() {
                     />
                     <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
                       {MIN_SCENARIO_LENGTH}+ characters so the AI can build a solid
-                      caller script. During the live view, the right panel is
-                      CRM-ready captures—not a separate export step.
+                      caller script. During the call, the right panel fills in
+                      with the details the worker captured.
                     </p>
                     <button
                       type="button"
@@ -855,10 +836,10 @@ export function DemoMarketingPage() {
                     Or choose a preset
                   </h2>
                   <p className="mt-2 max-w-2xl text-sm text-muted-foreground leading-relaxed">
-                    Five ready-made roles. Voice: we call you, then show transcript +
-                    CRM-ready captures from the same run. Browser: Playwright executes
-                    a real task (Browser Use); live steps and structured captures match
-                    what you&apos;d wire from voice extracts.
+                    Five ready-made roles. Voice: we call you, then show the
+                    transcript and the captured details from that call. Browser:
+                    the worker carries out a real task on Browser Use while you
+                    watch the steps.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

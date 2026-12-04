@@ -190,8 +190,8 @@ export default function HowItWorksPage() {
               <li>
                 <strong className="text-foreground">Connect the workspace.</strong>{" "}
                 Configure an outbound webhook on{" "}
-                <Link className={jumpLink} href="/settings">
-                  /settings
+                <Link className={jumpLink} href="/dashboard/settings">
+                  Dashboard → Settings
                 </Link>{" "}
                 if you want HTTP push when tasks finish or exceptions are created; use
                 the{" "}
@@ -260,10 +260,10 @@ export default function HowItWorksPage() {
                 <dt className="font-semibold text-foreground">Outbound webhook</dt>
                 <dd className="mt-2">
                   Save an HTTPS URL on{" "}
-                  <Link className={jumpLink} href="/settings">
-                    /settings
-                  </Link>{" "}
-                  (or under Dashboard → Settings). Actualizer{" "}
+                  <Link className={jumpLink} href="/dashboard/settings">
+                    Dashboard → Settings
+                  </Link>
+                  . Actualizer{" "}
                   <strong className="text-foreground">POSTs JSON</strong> when tasks
                   complete or fail (
                   <code className="rounded bg-muted px-1 py-px text-xs">task.completed</code> /{" "}
@@ -272,8 +272,10 @@ export default function HowItWorksPage() {
                   <strong className="text-foreground">capturedData</strong>, and linked{" "}
                   <strong className="text-foreground">exceptions</strong>. A separate{" "}
                   <code className="rounded bg-muted px-1 py-px text-xs">exception.created</code>{" "}
-                  event fires when a new exception row is created. Signing and richer auth
-                  are on the roadmap—treat the URL as secret for now.
+                  event fires when a new exception row is created. Every request is
+                  signed with HMAC-SHA256 in an{" "}
+                  <code className="rounded bg-muted px-1 py-px text-xs">X-Webhook-Signature</code>{" "}
+                  header, and failed deliveries retry; you can replay them from Settings.
                 </dd>
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">
@@ -290,8 +292,8 @@ export default function HowItWorksPage() {
                   <Link className={jumpLink} href="/docs">
                     API reference
                   </Link>{" "}
-                  for paths and payloads. Partner-style API keys are planned; today&apos;s
-                  routes are oriented toward fast prototyping.
+                  for paths and payloads. On this public demo the API is open and reads
+                  the shared demo workspace; a self-hosted copy can require an API key.
                 </dd>
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">
@@ -333,7 +335,7 @@ export default function HowItWorksPage() {
               </Link>
               <Link
                 className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
-                href="/settings"
+                href="/dashboard/settings"
               >
                 Webhook settings
               </Link>

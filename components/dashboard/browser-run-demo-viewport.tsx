@@ -126,8 +126,7 @@ export function BrowserRunCrmPreview({
       </div>
       <p className="border-t border-border/50 px-4 py-2 text-[10px] leading-relaxed text-muted-foreground">
         Rows mirror <code className="rounded bg-muted px-1">capturedData</code>{" "}
-        for this task—the same payloads you&apos;d POST to Salesforce, HubSpot, or
-        your warehouse.
+        for this task, the same data your webhook or the API returns.
       </p>
     </div>
   );

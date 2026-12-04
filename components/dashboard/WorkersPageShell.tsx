@@ -9,8 +9,13 @@ import { WorkersGrid } from "@/components/dashboard/WorkersGrid";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function WorkersPageShell() {
-  const [createOpen, setCreateOpen] = useState(false);
+export function WorkersPageShell({
+  initialCreateOpen = false,
+}: {
+  /** Open the New worker dialog on arrival (`/dashboard/workers?new=1`). */
+  initialCreateOpen?: boolean;
+}) {
+  const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [voiceRun, setVoiceRun] = useState<{
     id: Id<"workers">;
     name: string;

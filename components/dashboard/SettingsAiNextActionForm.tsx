@@ -48,21 +48,21 @@ export function SettingsAiNextActionForm() {
   }
 
   if (!workspaceId) {
-    return <p className="text-sm text-muted-foreground">Loading workspace…</p>;
+    return (
+      <div className="h-40 animate-pulse rounded-xl border border-border/50 bg-muted/30" />
+    );
   }
 
   return (
-    <div id="ai-next-action" className="space-y-4 scroll-mt-24">
+    <div id="ai-next-action" className="scroll-mt-24 space-y-4 rounded-xl border border-border/60 bg-card p-5">
       <div>
         <h2 className="text-sm font-semibold text-foreground">
-          AI — next best action
+          Suggested next step
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          On each contact, Claude suggests a single next step (SMS, email, call-back, wait,
-          escalate). Describe your business here so homecare, real-estate, or other verticals
-          get tailored recommendations. Requires{" "}
-          <code className="rounded bg-muted px-1 text-xs">ANTHROPIC_API_KEY</code> on Convex;
-          suggestions cache for one hour per contact.
+          On each contact, the assistant suggests one next step (text, email, call back,
+          wait, or hand to a person). Describe your business here so the suggestions fit
+          it. A suggestion is kept for an hour per contact.
         </p>
       </div>
       <label className="block space-y-1.5">
