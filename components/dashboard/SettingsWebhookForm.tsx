@@ -50,11 +50,7 @@ export function SettingsWebhookForm() {
           <code className="rounded bg-muted px-1 text-xs">task.failed</code>) and when a
           new exception is opened (
           <code className="rounded bg-muted px-1 text-xs">exception.created</code>
-          ). Configure here or on the public{" "}
-          <a href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
-            /settings
-          </a>{" "}
-          page. Each request includes an{" "}
+          ). Each request includes an{" "}
           <code className="rounded bg-muted px-1 text-xs">X-Webhook-Signature</code>{" "}
           HMAC-SHA256 of the raw body (hex, prefixed with{" "}
           <code className="rounded bg-muted px-1 text-xs">sha256=</code>

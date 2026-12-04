@@ -1,30 +1,91 @@
-# Actualizer: AI virtual workers
+# Actualizer: AI workers that call and browse
 
-Hire an AI worker instead of a seat. A worker is a job described in plain English; it places **voice calls** (Retell) or carries out **browser tasks** (Browser Use), and reports back with transcripts, screenshots and captured fields in a realtime dashboard with a built-in CRM.
+Describe a job in plain English and an AI worker does it: a **voice worker** phones someone and follows your script, a **browser worker** opens real web pages and carries out the task. Either way you watch it happen, and the transcript, the steps and the details it captured land in a realtime dashboard with a built-in CRM.
 
-**Live:** https://ai-virtual-workers-platform.vercel.app
-**Repository:** https://github.com/Belchonen123/Ai-Virtual-Workers-Platform
+**Live:** https://ai-virtual-workers-platform.vercel.app (no account needed: signed out, you are in a shared demo workspace with made-up data)
+**Case study:** https://belchonen123.github.io/work/actualizer.html
 
 ![Actualizer home page](docs/screenshot.webp)
+
+## Try it in two minutes
+
+1. Open the [dashboard](https://ai-virtual-workers-platform.vercel.app/dashboard). The banner says you are in the shared demo.
+2. Type into **Tell your workforce what to do**, for example "Look up three wholesale vacuum suppliers and their prices". The assistant proposes the work as a card and nothing runs until you confirm.
+3. Open [Demo](https://ai-virtual-workers-platform.vercel.app/demo) and start the browser preset to watch a run stream its steps. The voice presets place a real phone call to the number you enter.
+4. Click **Create a private workspace** to sign up. Everything you add from then on is visible only to your account.
+
+## The problem
+
+Small operations teams lose hours to work that is the same every time: confirming appointments, qualifying a new lead, checking a supplier's price on a portal. The usual options are to hire for it or to wire together a phone-bot product, a scraping tool and a CRM that do not know about each other.
+
+Actualizer treats all of it as one thing: a **worker** with a job description, and a **task** each time it runs. A call and a web lookup share the same record shape, the same review queue and the same CRM, so the output of one can be the input of the next (a call books the calendar and creates the follow-up; the follow-up email is written from what was said on the call).
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[Next.js app<br/>marketing, dashboard, demo]
+  end
+  subgraph Convex[Convex backend]
+    FN[Queries and mutations<br/>workspace check on every row]
+    ACT[Actions<br/>call out to providers]
+    DB[(Tables: workers, tasks,<br/>captured data, CRM)]
+    CRON[Scheduled jobs]
+    HTTP[HTTP routes<br/>provider webhooks]
+  end
+  UI <-->|realtime subscriptions| FN
+  FN --> DB
+  FN -->|schedule| ACT
+  CRON --> ACT
+  ACT -->|write the script, extract fields| Claude[Claude]
+  ACT -->|place the call| Retell[Retell AI]
+  ACT -->|run the web task| BU[Browser Use Cloud]
+  ACT -->|email, text| Msg[Resend, Twilio, Telnyx]
+  Retell -->|transcript, call ended| HTTP
+  HTTP --> DB
+  ACT -->|signed POST| Hook[Your webhook]
+  Clerk[Clerk] -.->|who is signed in| FN
+```
+
+A run, start to finish:
+
+1. You create a worker from a description. An action asks Claude to turn it into a voice prompt (for Retell) or a browser task plan.
+2. Running it creates a `tasks` row. For voice, an action starts the Retell call; for browser, it starts a Browser Use session.
+3. Progress streams back. Retell posts transcript updates to a Convex HTTP route; browser steps and screenshots are written as they happen. The dashboard is subscribed, so it updates without polling.
+4. When the run ends, Claude extracts structured fields into `capturedData`, the CRM is updated (contact, customer, appointment, follow-up), and anything that failed goes to **Needs review**.
+5. If a webhook is configured, the result is POSTed with an HMAC signature and retried on failure.
+
+## What was hard
+
+- **Accounts added to an app that had none.** Every table was written before sign-in existed. Instead of adding a filter to a few hundred handlers and hoping none was missed, `convex/functions.ts` wraps the database for every public query and mutation with row-level rules: a handler that forgets to filter still cannot read or write another workspace's rows, and tables without a rule are denied. Rows from before accounts belong to the demo workspace. `scripts/check-isolation.sh` checks it against a real deployment with two made-up accounts.
+- **Calls end messily.** A provider's "call ended" webhook can be late or never arrive, which leaves a task stuck on "in progress". A scheduled job closes calls whose ending was missed, and the dashboard explains failures in plain words instead of showing a provider error code.
+- **Voice setup without a setup screen.** A voice worker creates its own Retell agent the first time it is asked to call, so "create worker, press Run" works without a provisioning step.
+- **The promise made on the call has to be kept.** If the worker says "I'll email you the catalog", a follow-up is drafted from the transcript after the call. In demo mode only addresses on an allowlist are actually contacted; everything else is drafted and held for a person.
+- **Models chosen by what the call is for.** `lib/ai-models.ts` is the only place the app names a model: a more capable model writes the instructions a worker will follow, a mid-size one answers questions and extracts fields, a small one makes short suggestions. Each is overridable with an environment variable.
 
 ## What is in the app
 
 | Area | Where | What it does |
 | ---- | ----- | ------------ |
-| Marketing site | `/`, `/how-it-works`, `/pricing`, `/crm`, `/contact` | Product pages, contact form and an AI chat widget |
-| Live demo | `/demo` | Try a voice worker on your own phone, or watch a browser run |
-| Dashboard | `/dashboard` | Workers, tasks, contacts, customers, deals, inbox, campaigns, sequences, workflows, reports |
+| Marketing site | `/`, `/how-it-works`, `/pricing`, `/crm`, `/contact` | Product pages, a contact form and an AI chat widget |
+| Live demo | `/demo` | A voice worker calls your phone, or you watch a browser run |
+| Dashboard | `/dashboard` | Command box, workers, tasks, needs-review queue, call analytics |
+| CRM | `/dashboard/contacts`, `customers`, `deals`, `inbox` | Contacts, accounts, pipeline, a shared inbox |
+| Automation | `/dashboard/workflows`, `sequences`, `calendars` | Multi-step workflows, follow-up sequences, booking calendars |
+| Settings | `/dashboard/settings` | Lead stages, custom fields, suggestion guidance, webhooks |
 | Public pages | `/f/<form>`, `/book/<calendar>`, `/p/<page>` | Hosted forms, booking pages and landing pages built in the dashboard |
 | HTTP API | `/api/v1/*`, documented at `/docs` | Tasks, workers, captured data, CSV export and import |
 
 ## Stack
 
 - **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS 4
-- **Backend:** [Convex](https://convex.dev) (queries, mutations, actions, HTTP routes, scheduled jobs)
+- **Backend:** [Convex](https://convex.dev): queries, mutations, actions, HTTP routes, scheduled jobs
+- **Sign-in:** [Clerk](https://clerk.com), optional for visitors (signed out is the shared demo)
 - **Voice:** [Retell AI](https://retellai.com)
-- **AI:** Claude (Anthropic), from Convex actions and the marketing chat route
-- **Browser automation:** a self-hosted runner in `services/browser-use-runner` (Playwright)
-- **Email and SMS:** Resend, Postmark inbound, Telnyx or Twilio (all optional)
+- **Browser tasks:** [Browser Use](https://browser-use.com) Cloud; a self-hosted runner is in `services/browser-use-runner` as an alternative
+- **AI:** Claude (Anthropic), called from Convex actions and the marketing chat route
+- **Email and text:** Resend, Postmark inbound, Twilio or Telnyx (all optional)
 
 ## Run it locally
 
@@ -39,7 +100,7 @@ npm run dev:with-convex         # Convex and Next.js together
 
 Open http://localhost:3000. The dashboard is at `/dashboard`.
 
-Only `NEXT_PUBLIC_CONVEX_URL` is needed to load the app. Voice calls need the Retell variables, the chat widget needs `ANTHROPIC_API_KEY`, and email or SMS need their own keys. Every variable name is listed in `.env.example` and `.env.convex.example`. Never commit `.env.local`.
+Only `NEXT_PUBLIC_CONVEX_URL` is needed to load the app. Sign-in needs the Clerk keys, voice calls need the Retell variables, browser runs need `BROWSER_USE_API_KEY` (without it they play a scripted simulation), the chat widget needs `ANTHROPIC_API_KEY`, and email or text need their own keys. Every variable name is listed in `.env.example` and `.env.convex.example`. Never commit `.env.local`.
 
 ## Commands
 
@@ -52,31 +113,37 @@ Only `NEXT_PUBLIC_CONVEX_URL` is needed to load the app. Voice calls need the Re
 | `npm run lint` | ESLint |
 | `npm test` | Unit tests (Vitest) |
 | `npx tsc --noEmit` | Type-check |
+| `bash scripts/check-isolation.sh` | Checks that two accounts and the demo cannot see each other's data |
 
-## Before putting real data in it
+## Honest status
 
-This is a prototype **without sign-in**. Until that is added:
+This is a working demo, not a finished product.
 
-- Anyone who can reach the site can open `/dashboard` and call the Convex functions behind it.
-- `/api/v1/*` accepts calls without a key unless `REQUIRE_API_AUTH=1` is set (keys are created under Dashboard → Settings → API keys).
-- `/admin` is open unless `ADMIN_SECRET` is set.
-- Outbound calls, email and SMS use real provider accounts. Use test numbers and addresses.
+- **The shared demo is open on purpose.** Signed out, anyone can add, edit and delete what is in it, and can start a worker. Do not put real data there.
+- **Private workspaces are isolated in the dashboard**, but two things have not caught up with accounts yet: the HTTP API (`/api/v1/*`) works on the shared demo only, and outbound webhooks can only be configured for the shared demo.
+- **The HTTP API is open** unless `REQUIRE_API_AUTH=1` is set, and `/admin` is open unless `ADMIN_SECRET` is set. Set both before hosting a copy with anything real in it.
+- **No billing.** Pricing is shown; paid plans start with a conversation.
+- **Calls, email and texts use real provider accounts.** Use test numbers and addresses.
 
 ## Repo layout
 
 | Path | Role |
 | ---- | ---- |
 | `app/` | Next.js routes: marketing, dashboard, public pages, API routes |
-| `convex/` | Schema, functions, webhooks, scheduled jobs |
+| `convex/` | Schema, functions, provider webhooks, scheduled jobs. Start with `functions.ts` and `tenancy.ts` |
 | `components/` | UI: marketing, dashboard, demo, inbox |
 | `lib/` | Shared helpers and their tests |
-| `services/browser-use-runner/` | Optional Node service for browser automation (see its README) |
+| `services/browser-use-runner/` | Optional self-hosted browser runner (see its README) |
 
 ## Deploy
 
-- **Web app:** currently on Vercel. Set the variables from `.env.example`. `NEXT_PUBLIC_APP_URL` should be the public address of the site; if it is missing or set to localhost, the app falls back to the host's own address so social previews and links stay correct.
-- **Convex:** `npx convex deploy` after setting the production secrets in the Convex dashboard.
-- **Browser runner:** host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex. It is not deployed to Vercel: it needs Chromium, which a Vercel function cannot run, and listing it as a second service in `vercel.json` made every Vercel build fail.
+- **Web app:** on Vercel, built from `main`. Set the variables from `.env.example`. `NEXT_PUBLIC_APP_URL` should be the public address of the site; if it is missing or set to localhost, the app falls back to the host's own address so social previews and links stay correct.
+- **Convex:** push functions to the deployment the site uses after setting its secrets in the Convex dashboard.
+- **Browser runner (optional):** only if you do not use Browser Use Cloud. Host `services/browser-use-runner` separately (for example Fly.io) and set `BROWSER_USE_RUNNER_URL` and `BROWSER_USE_RUNNER_SECRET` in Convex. It needs Chromium, which a Vercel function cannot run.
+
+## Contact
+
+Ben Tzion Elchonen, belchonen18@gmail.com
 
 ## License
 

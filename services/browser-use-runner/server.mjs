@@ -18,7 +18,7 @@ const RUNNER_SECRET = process.env.BROWSER_USE_RUNNER_SECRET?.trim();
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY?.trim();
 const MODEL =
   process.env.BROWSER_USE_ANTHROPIC_MODEL?.trim() ||
-  "claude-sonnet-4-20250514";
+  "claude-sonnet-5-5";
 
 let shuttingDown = false;
 

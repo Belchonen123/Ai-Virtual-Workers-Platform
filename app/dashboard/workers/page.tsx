@@ -8,6 +8,11 @@ export const metadata: Metadata = {
     "Configure and monitor virtual workers, templates, and voice agents.",
 };
 
-export default function WorkersPage() {
-  return <WorkersPageShell />;
+export default async function WorkersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ new?: string }>;
+}) {
+  const { new: createNew } = await searchParams;
+  return <WorkersPageShell initialCreateOpen={createNew === "1"} />;
 }

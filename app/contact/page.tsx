@@ -46,9 +46,9 @@ export default function ContactPage() {
             Contact us
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Tell us which plan fits and how to reach you. Self-serve signup and
-            billing are coming soon—for now every tier starts with a quick
-            conversation.
+            Tell us which plan fits and how to reach you. You can already
+            create a free private workspace from the dashboard; paid plans
+            start with a quick conversation.
           </p>
           <p className="text-sm text-muted-foreground">
             <Link href="/pricing" className="font-medium text-primary underline-offset-4 hover:underline">

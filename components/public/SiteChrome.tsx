@@ -167,7 +167,7 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
-                <Link className={link} href="/settings">
+                <Link className={link} href="/dashboard/settings">
                   Webhooks
                 </Link>
               </li>

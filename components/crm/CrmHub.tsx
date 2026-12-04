@@ -58,10 +58,7 @@ export function CrmHub({ variant = "dashboard" }: CrmHubProps) {
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground md:text-[0.9375rem]">
           Accounts, contacts, and everything your workers capture—one place to
-          see what would sync to Salesforce, HubSpot, or your own API. Data
-          comes straight from Convex; integrations map these tables and{" "}
-          <code className="rounded bg-muted px-1 py-px text-xs">capturedData</code>{" "}
-          rows.
+          see what your own systems can read by webhook or API.
         </p>
         {variant === "public" ? (
           <p className="max-w-3xl text-sm text-muted-foreground">
