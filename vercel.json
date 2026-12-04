@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "codex/studio-worker-brief": false
+    }
+  },
   "experimentalServices": {
     "frontend": {
       "routePrefix": "/",

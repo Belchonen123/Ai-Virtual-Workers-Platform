@@ -11,6 +11,7 @@ import {
 
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { studioBrowserConfig } from "@/lib/studio-browser-brief";
 
 const fieldClass =
   "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
@@ -45,8 +46,11 @@ export function CreateWorkerDialog({
   const [channel, setChannel] = useState<WorkerChannel>("voice");
   const [description, setDescription] = useState("");
   const [templateId, setTemplateId] = useState<string>("");
+  const [editedBrief, setEditedBrief] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const template = getTemplateById(templateId);
+  const browserConfig = studioBrowserConfig(template, description, editedBrief);
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +66,7 @@ export function CreateWorkerDialog({
       setName("");
       setChannel("voice");
       setDescription("");
+      setEditedBrief(null);
       setTemplateId("");
       setError(null);
       setSubmitting(false);
@@ -86,6 +91,7 @@ export function CreateWorkerDialog({
   }, [open]);
 
   function startFromScratch() {
+    setEditedBrief(null);
     setTemplateId("");
     setName("");
     setDescription("");
@@ -93,6 +99,7 @@ export function CreateWorkerDialog({
   }
 
   function applyTemplate(t: WorkerTemplate) {
+    setEditedBrief(null);
     setTemplateId(t.id);
     setName(t.name);
     setChannel(t.type);
@@ -108,11 +115,13 @@ export function CreateWorkerDialog({
       setError("Name and description are required.");
       return;
     }
+    if (channel === "browser" && !browserConfig.naturalLanguageTask.trim()) {
+      setError("Enter the task brief this browser worker should use.");
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const template = templateId ? getTemplateById(templateId) : undefined;
-
       const configuration: Record<string, unknown> = {
         ...(channel === "voice"
           ? { channel: "retell", provider: "Retell AI" }
@@ -123,32 +132,18 @@ export function CreateWorkerDialog({
         configuration.templateId = templateId;
       }
 
-      let browserUseConfig: Record<string, unknown> | undefined;
-      if (channel === "browser") {
-        const fromTemplate =
-          template?.browserUseConfig &&
-          typeof template.browserUseConfig === "object"
-            ? { ...template.browserUseConfig }
-            : {};
-        const taskFromTemplate =
-          typeof fromTemplate.naturalLanguageTask === "string" &&
-          fromTemplate.naturalLanguageTask.trim()
-            ? fromTemplate.naturalLanguageTask.trim()
-            : trimmedDesc;
-        browserUseConfig = {
-          enabled: true,
-          ...fromTemplate,
-          naturalLanguageTask: taskFromTemplate,
-        };
-      }
-
       await createWorker({
         name: trimmedName,
         type: channel,
         status: "idle",
         description: trimmedDesc,
         configuration,
-        ...(browserUseConfig ? { browserUseConfig } : {}),
+        ...(channel === "browser" && {
+          browserUseConfig: {
+            ...browserConfig,
+            naturalLanguageTask: browserConfig.naturalLanguageTask.trim(),
+          },
+        }),
       });
       // Convex sync updates useQuery(api.workers.listWithStats) in WorkersGrid; new card appears at top (createdAt desc).
       onOpenChange(false);
@@ -173,16 +168,16 @@ export function CreateWorkerDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${formId}-title`}
-        className="relative z-10 w-full max-w-lg rounded-xl border border-border/80 bg-card p-6 shadow-lg"
+        className="relative z-10 max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-lg"
       >
         <h2
           id={`${formId}-title`}
           className="text-base font-semibold tracking-tight text-foreground"
         >
-          Create new worker
+          Actualizer Studio
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Describe what this worker does. Pick a template or start from scratch.
+          Create a worker from a template or a blank brief. It will be saved idle.
         </p>
 
         <div className="mt-4">
@@ -273,7 +268,10 @@ export function CreateWorkerDialog({
                   name="worker-type"
                   value="voice"
                   checked={channel === "voice"}
-                  onChange={() => setChannel("voice")}
+                  onChange={() => {
+                    setEditedBrief(null);
+                    setChannel("voice");
+                  }}
                   disabled={submitting}
                   className="mt-0.5 size-3.5 shrink-0 accent-primary"
                 />
@@ -323,6 +321,36 @@ export function CreateWorkerDialog({
               disabled={submitting}
             />
           </div>
+
+          {channel === "browser" && (
+            <div className="space-y-1.5">
+              <label htmlFor={`${formId}-brief`} className="text-sm font-medium text-foreground">
+                Browser task brief
+              </label>
+              <p id={`${formId}-brief-help`} className="text-xs text-muted-foreground">
+                These instructions are saved for a future browser run. Edit them before creating the worker.
+              </p>
+              <textarea
+                id={`${formId}-brief`}
+                aria-describedby={`${formId}-brief-help`}
+                value={browserConfig.naturalLanguageTask}
+                onChange={(e) => setEditedBrief(e.target.value)}
+                rows={5}
+                className={cn(fieldClass, "resize-y")}
+                disabled={submitting}
+              />
+              {editedBrief !== null && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setEditedBrief(null)}
+                  className="text-xs font-medium text-primary underline underline-offset-2"
+                >
+                  {template?.browserUseConfig ? "Restore template brief" : "Use worker description"}
+                </button>
+              )}
+            </div>
+          )}
 
           {error ? (
             <p className="text-sm text-destructive" role="alert">
