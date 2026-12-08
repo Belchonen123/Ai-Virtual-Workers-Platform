@@ -3,6 +3,16 @@
  * real calendar time. No dependencies: uses Intl only.
  */
 
+export type ZonedClock = {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  /** 0 = Sunday … 6 = Saturday, in `timeZone`. */
+  weekday: number;
+};
+
 function partsInZone(ms: number, timeZone: string): Record<string, number> {
   const fmt = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -23,6 +33,30 @@ function partsInZone(ms: number, timeZone: string): Record<string, number> {
     }
   }
   return out;
+}
+
+/** Wall-clock parts of `ms` in `timeZone`, or null when the zone name is not real. */
+export function zonedClock(ms: number, timeZone: string): ZonedClock | null {
+  if (!isValidTimeZone(timeZone)) return null;
+  const p = partsInZone(ms, timeZone);
+  if (
+    !Number.isFinite(p.year) ||
+    !Number.isFinite(p.month) ||
+    !Number.isFinite(p.day) ||
+    !Number.isFinite(p.hour) ||
+    !Number.isFinite(p.minute) ||
+    !Number.isFinite(p.weekday)
+  ) {
+    return null;
+  }
+  return {
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    hour: p.hour,
+    minute: p.minute,
+    weekday: p.weekday,
+  };
 }
 
 export function isValidTimeZone(timeZone: string): boolean {

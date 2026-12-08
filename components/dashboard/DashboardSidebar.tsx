@@ -24,6 +24,7 @@ import {
   ListOrdered,
   LineChart,
   Filter,
+  Phone,
   PieChart as PieChartIcon,
   Mail,
   Megaphone,
@@ -98,6 +99,8 @@ const navSections = [
       { href: "/dashboard/workflows", label: "Workflows", icon: GitBranch },
       { href: "/dashboard/sequences", label: "Sequences", icon: ListOrdered },
       { href: "/dashboard/calendars", label: "Calendars", icon: Calendar },
+      { href: "/dashboard/calendly", label: "Calendly", icon: Calendar },
+      { href: "/dashboard/follow-up-calls", label: "Follow-up calls", icon: Phone },
     ],
   },
   {
@@ -130,6 +133,7 @@ const navSections = [
     icon: BarChart3,
     items: [
       { href: "/dashboard/exec", label: "Summary", icon: LineChart },
+      { href: "/dashboard/worker-analytics", label: "Worker analytics", icon: BarChart3 },
       { href: "/dashboard/reports/funnel", label: "Funnel", icon: Filter },
       { href: "/dashboard/reports/sources", label: "Lead sources", icon: PieChartIcon },
     ],

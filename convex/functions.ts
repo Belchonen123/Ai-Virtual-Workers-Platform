@@ -35,6 +35,8 @@ const TENANT_TABLES = [
   "tags", "leadStages", "inboxConversations", "inboxMessages", "emailUnsubscribeTokens",
   "messageTemplates", "forms", "formSubmissions", "landingPages", "campaigns", "workflows",
   "workflowRuns", "calendars", "appointments",
+  "virtualWorkerSettings", "calendlyEventTypes", "calendlyBookings", "calendlySchedulingLinks",
+  "calendlyWebhookReceipts", "followUpCalls", "outreachDrafts", "dailyDigests",
 ] as const satisfies readonly TableNames[];
 
 type Caller = {

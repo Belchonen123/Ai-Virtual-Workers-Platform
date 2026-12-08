@@ -201,6 +201,12 @@ export default defineSchema({
     optedOutAt: v.optional(v.number()),
     /** P8.4 — e.g. stop_keyword | unsubscribe_link | manual */
     optOutReason: v.optional(v.string()),
+    /** Phone opt-out. Follow-up calls must not dial this contact. */
+    optedOutCalls: v.optional(v.boolean()),
+    /** 0–100 qualification score maintained by the virtual worker. */
+    leadScore: v.optional(v.number()),
+    /** hot | warm | cold | do_not_contact */
+    leadScoreLabel: v.optional(v.string()),
     /** @deprecated Prefer optedOutEmail; kept for backward compatibility. */
     marketingOptOutEmail: v.optional(v.boolean()),
     /** @deprecated Prefer optedOutSms; kept for backward compatibility. */
@@ -744,7 +750,8 @@ export default defineSchema({
   })
     .index("by_workspaceId_startAt", ["workspaceId", "startAt"])
     .index("by_calendarId_startAt", ["calendarId", "startAt"])
-    .index("by_contactId", ["contactId"]),
+    .index("by_contactId", ["contactId"])
+    .index("by_externalEventId", ["externalEventId"]),
 
   /** Programmatic access keys for `/api/v1/*` when `REQUIRE_API_AUTH=1` on the Next.js server. */
   apiKeys: defineTable({
@@ -855,4 +862,155 @@ export default defineSchema({
     createdAt: v.number(),
     workspaceId: v.optional(v.id("workspaces")),
   }).index("by_taskId", ["taskId"]),
+
+  /**
+   * Per-workspace virtual worker: persona, calling window, and the two
+   * outbound switches. Both switches default off. Calls also require
+   * FOLLOW_UP_CALLS_ENABLED=1 on the Convex deployment.
+   */
+  virtualWorkerSettings: defineTable({
+    workspaceId: v.id("workspaces"),
+    outboundCallsEnabled: v.boolean(),
+    outreachSendEnabled: v.boolean(),
+    receivesCalendlyWebhooks: v.boolean(),
+    timeZone: v.string(),
+    businessStart: v.string(),
+    businessEnd: v.string(),
+    callingDays: v.array(v.number()),
+    maxAttempts: v.number(),
+    retryMinutes: v.array(v.number()),
+    defaultEventTypeUri: v.optional(v.string()),
+    defaultWorkerId: v.optional(v.id("workers")),
+    personaName: v.string(),
+    playbook: v.string(),
+    updatedAt: v.number(),
+  }).index("by_workspaceId", ["workspaceId"]),
+
+  /** Cached Calendly event types for the workspace that claimed the account. */
+  calendlyEventTypes: defineTable({
+    workspaceId: v.id("workspaces"),
+    calendlyUri: v.string(),
+    name: v.string(),
+    slug: v.string(),
+    durationMinutes: v.number(),
+    schedulingUrl: v.string(),
+    active: v.boolean(),
+    kind: v.string(),
+    syncedAt: v.number(),
+  })
+    .index("by_workspaceId", ["workspaceId"])
+    .index("by_workspace_uri", ["workspaceId", "calendlyUri"]),
+
+  /** Bookings learned from Calendly webhooks or a manual sync. */
+  calendlyBookings: defineTable({
+    workspaceId: v.id("workspaces"),
+    inviteeUri: v.string(),
+    eventUri: v.string(),
+    eventTypeUri: v.string(),
+    eventName: v.string(),
+    inviteeName: v.string(),
+    inviteeEmail: v.string(),
+    inviteePhone: v.optional(v.string()),
+    timezone: v.string(),
+    startAt: v.number(),
+    endAt: v.number(),
+    /** active | canceled */
+    status: v.string(),
+    cancelReason: v.optional(v.string()),
+    contactId: v.optional(v.id("contacts")),
+    appointmentId: v.optional(v.id("appointments")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_workspace_start", ["workspaceId", "startAt"])
+    .index("by_inviteeUri", ["inviteeUri"])
+    .index("by_contactId", ["contactId"])
+    .index("by_eventUri", ["eventUri"]),
+
+  /** Single-use scheduling links the worker generated. */
+  calendlySchedulingLinks: defineTable({
+    workspaceId: v.id("workspaces"),
+    eventTypeUri: v.string(),
+    bookingUrl: v.string(),
+    contactId: v.optional(v.id("contacts")),
+    /** active | recorded */
+    status: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_workspaceId", ["workspaceId"])
+    .index("by_contactId", ["contactId"]),
+
+  /** Idempotency log for Calendly webhooks. The signing key is never stored. */
+  calendlyWebhookReceipts: defineTable({
+    workspaceId: v.optional(v.id("workspaces")),
+    idempotencyKey: v.string(),
+    event: v.string(),
+    summary: v.string(),
+    processedAt: v.number(),
+  }).index("by_idempotencyKey", ["idempotencyKey"]),
+
+  /**
+   * Outbound follow-up calls. New rows are needs_approval and are not dialed
+   * until a person approves them and both outbound switches are on.
+   */
+  followUpCalls: defineTable({
+    workspaceId: v.id("workspaces"),
+    contactId: v.optional(v.id("contacts")),
+    bookingId: v.optional(v.id("calendlyBookings")),
+    workerId: v.optional(v.id("workers")),
+    sourceTaskId: v.optional(v.id("tasks")),
+    taskId: v.optional(v.id("tasks")),
+    reason: v.string(),
+    /**
+     * needs_approval | queued | dialing | awaiting_outcome | completed |
+     * skipped | capped | canceled | paused_disabled
+     */
+    status: v.string(),
+    scheduledFor: v.number(),
+    timeZone: v.string(),
+    attemptCount: v.number(),
+    maxAttempts: v.number(),
+    phoneE164: v.optional(v.string()),
+    approved: v.boolean(),
+    lastOutcome: v.optional(v.string()),
+    outcomeNote: v.optional(v.string()),
+    holdReason: v.optional(v.string()),
+    wantsToMeet: v.optional(v.boolean()),
+    calendlyLinkUrl: v.optional(v.string()),
+    retellCallId: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_status_scheduledFor", ["status", "scheduledFor"])
+    .index("by_workspaceId", ["workspaceId"])
+    .index("by_contactId", ["contactId"])
+    .index("by_booking_reason", ["bookingId", "reason"])
+    .index("by_sourceTaskId", ["sourceTaskId"])
+    .index("by_taskId", ["taskId"]),
+
+  /** SMS and email the worker drafted. Approving does not send. */
+  outreachDrafts: defineTable({
+    workspaceId: v.id("workspaces"),
+    contactId: v.optional(v.id("contacts")),
+    followUpCallId: v.optional(v.id("followUpCalls")),
+    /** email | sms */
+    channel: v.string(),
+    subject: v.optional(v.string()),
+    body: v.string(),
+    /** draft | approved | rejected */
+    status: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_workspace_status", ["workspaceId", "status"])
+    .index("by_contactId", ["contactId"]),
+
+  /** Stored daily activity summary. This is not emailed. */
+  dailyDigests: defineTable({
+    workspaceId: v.id("workspaces"),
+    dayKey: v.string(),
+    body: v.string(),
+    stats: jsonObject,
+    createdAt: v.number(),
+  }).index("by_workspace_day", ["workspaceId", "dayKey"]),
 });

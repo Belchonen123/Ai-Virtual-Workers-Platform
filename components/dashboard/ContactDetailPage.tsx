@@ -519,6 +519,14 @@ export function ContactDetailPage({ contactId }: ContactDetailPageProps) {
           {contact.jobTitle ? (
             <span className="text-foreground">{contact.jobTitle}</span>
           ) : null}
+          {contact.leadScoreLabel ? (
+            <span className="text-foreground">
+              Score {contact.leadScore ?? "—"} · {contact.leadScoreLabel.replaceAll("_", " ")}
+            </span>
+          ) : null}
+          {contact.optedOutCalls ? (
+            <span className="font-medium text-foreground">Do not call</span>
+          ) : null}
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Lead stage</span>
             <LeadStagePicker
@@ -994,7 +1002,7 @@ export function ContactDetailPage({ contactId }: ContactDetailPageProps) {
                     ) : null}
                   </div>
                 </li>
-              ) : (
+              ) : item.interaction === "captured" ? (
                 <li
                   key={`captured-${item.id}`}
                   className={cn(
@@ -1057,6 +1065,22 @@ export function ContactDetailPage({ contactId }: ContactDetailPageProps) {
                       payloadPreview={item.payloadPreview}
                     />
                   </div>
+                </li>
+              ) : (
+                <li
+                  key={`${item.interaction}-${item.id}`}
+                  className={cn(
+                    "rounded-lg border border-border/60 bg-card p-3.5 shadow-xs",
+                    dashSurface,
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span>{item.interaction === "booking" ? "Booking" : item.interaction === "follow_up" ? "Follow-up" : "Draft"}</span>
+                    <span className="text-foreground/70">·</span>
+                    <span className="tabular-nums text-foreground">{formatWhen(item.at)}</span>
+                  </div>
+                  <p className="mt-2 text-sm font-medium text-foreground">{item.title}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{item.detail}</p>
                 </li>
               ),
             )}

@@ -28,4 +28,22 @@ crons.interval(
   internal.workflowRunner.wakeWaitingRuns,
 );
 
+crons.interval(
+  "process follow-up call queue",
+  { minutes: 1 },
+  internal.followUpCallActions.processDue,
+);
+
+crons.interval(
+  "schedule meeting reminders and no-show checks",
+  { minutes: 5 },
+  internal.followUpCalls.sweepBookings,
+);
+
+crons.daily(
+  "virtual worker daily digest",
+  { hourUTC: 12, minuteUTC: 5 },
+  internal.workerAnalytics.generate,
+);
+
 export default crons;

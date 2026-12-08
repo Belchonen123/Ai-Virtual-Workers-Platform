@@ -12,12 +12,14 @@ export const createOutboundInitiated = internalMutation({
     fromNumber: v.string(),
     toNumber: v.string(),
     retellCallId: v.string(),
+    contactId: v.optional(v.id("contacts")),
   },
   handler: async (ctx, args) => {
     const workspaceId = await getOrCreateDefaultWorkspaceId(ctx, await ctx.db.get(args.taskId));
     await ctx.db.insert("callLogs", {
       workerId: args.workerId,
       taskId: args.taskId,
+      ...(args.contactId ? { contactId: args.contactId } : {}),
       direction: "outbound",
       fromNumber: args.fromNumber,
       toNumber: args.toNumber,
