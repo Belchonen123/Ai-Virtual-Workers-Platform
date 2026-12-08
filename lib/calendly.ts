@@ -305,24 +305,80 @@ export function parseSchedulingLink(json: unknown): CalendlySchedulingLink | nul
   return { bookingUrl, owner };
 }
 
-export function parseScheduledEventList(json: unknown): {
+/** How far behind "now" a poll looks, so a recent cancellation is still listed. */
+export const POLL_LOOKBACK_MS = 14 * 86_400_000;
+/** How far ahead a poll looks for new bookings. */
+export const POLL_LOOKAHEAD_MS = 60 * 86_400_000;
+/** Pages of 50 events per status. Free accounts stay well under this. */
+export const POLL_MAX_PAGES = 4;
+/** Invitee fetches per run. The watermark stops at the last one actually stored. */
+export const POLL_EVENT_CAP = 40;
+
+export type ScheduledEventSummary = {
   uri: string;
   name: string;
   status: string;
   startAt: number;
   endAt: number;
   eventTypeUri: string;
-}[] {
+  /** Calendly `updated_at`, falling back to `created_at`. Null when neither is present. */
+  updatedAt: number | null;
+};
+
+export function pollStartWindow(nowMs: number): { min: string; max: string } {
+  return {
+    min: new Date(nowMs - POLL_LOOKBACK_MS).toISOString(),
+    max: new Date(nowMs + POLL_LOOKAHEAD_MS).toISOString(),
+  };
+}
+
+export function parsePageToken(json: unknown): string | null {
+  const root = asRecord(json);
+  const pagination = asRecord(root?.pagination);
+  const token = str(pagination?.next_page_token);
+  return token || null;
+}
+
+/**
+ * Events the poll should fetch invitees for.
+ * `watermarkMs` is the newest `updatedAt` already stored. Zero means "nothing stored yet".
+ */
+export function selectEventsToSync<T extends { updatedAt: number | null }>(
+  events: T[],
+  watermarkMs: number,
+): T[] {
+  return events.filter((event) => event.updatedAt === null || watermarkMs <= 0 || event.updatedAt > watermarkMs);
+}
+
+/**
+ * Next watermark after a batch. When the cap stops in the middle of one timestamp,
+ * stay one millisecond behind it so the rest of that timestamp is still selected next time.
+ */
+export function advancePollWatermark(
+  previous: number,
+  processedUpdatedAt: number[],
+  deferredSameStamp: boolean,
+): number {
+  if (processedUpdatedAt.length === 0) return previous;
+  const max = Math.max(...processedUpdatedAt);
+  const next = deferredSameStamp ? max - 1 : max;
+  return Math.max(previous, next);
+}
+
+/** Same event can appear once as active and once as canceled. Keep the newer copy. */
+export function dedupeEventsByUri(events: ScheduledEventSummary[]): ScheduledEventSummary[] {
+  const byUri = new Map<string, ScheduledEventSummary>();
+  for (const event of events) {
+    const prev = byUri.get(event.uri);
+    if (!prev || (event.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) byUri.set(event.uri, event);
+  }
+  return [...byUri.values()];
+}
+
+export function parseScheduledEventList(json: unknown): ScheduledEventSummary[] {
   const root = asRecord(json);
   const collection = Array.isArray(root?.collection) ? root.collection : [];
-  const out: {
-    uri: string;
-    name: string;
-    status: string;
-    startAt: number;
-    endAt: number;
-    eventTypeUri: string;
-  }[] = [];
+  const out: ScheduledEventSummary[] = [];
   for (const row of collection) {
     const rec = asRecord(row);
     if (!rec) continue;
@@ -337,6 +393,7 @@ export function parseScheduledEventList(json: unknown): {
       startAt,
       endAt,
       eventTypeUri: str(rec.event_type),
+      updatedAt: parseTime(rec.updated_at) ?? parseTime(rec.created_at),
     });
   }
   return out;

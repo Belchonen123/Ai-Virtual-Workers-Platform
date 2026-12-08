@@ -1,4 +1,4 @@
-import { internalMutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { query } from "./functions";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
@@ -334,3 +334,53 @@ export async function resolveWebhookWorkspace(ctx: MutationCtx): Promise<Id<"wor
   if (claimed[0]) return claimed[0].workspaceId;
   return await workspaceForRow(ctx, null);
 }
+
+/** The workspace that claimed Calendly, or null when polling should do nothing. */
+export const pollTarget = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("virtualWorkerSettings").collect();
+    const claimed = rows
+      .filter((row) => row.receivesCalendlyWebhooks)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const row = claimed[0];
+    if (!row) return null;
+    return {
+      workspaceId: row.workspaceId,
+      watermarkMs: row.calendlyPollWatermarkMs ?? 0,
+    };
+  },
+});
+
+export const pollTargetForWorkspace = internalQuery({
+  args: { workspaceId: v.id("workspaces") },
+  handler: async (ctx, { workspaceId }) => {
+    const row = await ctx.db
+      .query("virtualWorkerSettings")
+      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+      .unique();
+    return { watermarkMs: row?.calendlyPollWatermarkMs ?? 0 };
+  },
+});
+
+export const recordPollResult = internalMutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    watermarkMs: v.number(),
+    status: v.union(v.literal("ok"), v.literal("error")),
+    detail: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("virtualWorkerSettings")
+      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", args.workspaceId))
+      .unique();
+    if (!row) return;
+    await ctx.db.patch(row._id, {
+      calendlyPollWatermarkMs: args.watermarkMs,
+      calendlyPollAt: Date.now(),
+      calendlyPollStatus: args.status,
+      calendlyPollDetail: args.detail.slice(0, 300),
+    });
+  },
+});

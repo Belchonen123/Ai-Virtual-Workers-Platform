@@ -42,6 +42,10 @@ export function policyFromSettings(row: Doc<"virtualWorkerSettings"> | null) {
     personaName: row?.personaName || DEFAULT_SETTINGS.personaName,
     playbook: row?.playbook || DEFAULT_SETTINGS.playbook,
     receivesCalendlyWebhooks: row?.receivesCalendlyWebhooks === true,
+    calendlyPollAt: row?.calendlyPollAt ?? null,
+    calendlyPollStatus: row?.calendlyPollStatus ?? null,
+    calendlyPollDetail: row?.calendlyPollDetail ?? null,
+    calendlyPollWatermarkMs: row?.calendlyPollWatermarkMs ?? null,
   };
 }
 
@@ -142,6 +146,12 @@ export const save = mutation({
       retryMinutes: cleanRetries(args.retryMinutes),
       ...(eventTypeUri ? { defaultEventTypeUri: eventTypeUri } : {}),
       ...(args.defaultWorkerId ? { defaultWorkerId: args.defaultWorkerId } : {}),
+      ...(existing?.calendlyPollWatermarkMs !== undefined
+        ? { calendlyPollWatermarkMs: existing.calendlyPollWatermarkMs }
+        : {}),
+      ...(existing?.calendlyPollAt !== undefined ? { calendlyPollAt: existing.calendlyPollAt } : {}),
+      ...(existing?.calendlyPollStatus ? { calendlyPollStatus: existing.calendlyPollStatus } : {}),
+      ...(existing?.calendlyPollDetail ? { calendlyPollDetail: existing.calendlyPollDetail } : {}),
       personaName,
       playbook,
       updatedAt: Date.now(),

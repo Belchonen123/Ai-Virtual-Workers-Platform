@@ -2,13 +2,19 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
+  advancePollWatermark,
+  dedupeEventsByUri,
   emailFromRoutingAnswers,
   maskEmail,
   parseCalendlyWebhook,
   parseCurrentUser,
   parseEventTypes,
+  parsePageToken,
+  parseScheduledEventList,
   parseSchedulingLink,
+  pollStartWindow,
   safeCalendlyError,
+  selectEventsToSync,
   singleUseLinkBody,
   verifyCalendlyWebhookSignature,
 } from "./calendly";
@@ -170,5 +176,71 @@ describe("Calendly API parsers", () => {
         resource: { booking_url: "https://calendly.com/d/abcd/intro", owner: types[0]!.uri },
       })?.bookingUrl,
     ).toBe("https://calendly.com/d/abcd/intro");
+  });
+});
+
+describe("Calendly poll watermark", () => {
+  const event = (uri: string, updatedAt: number | null, status = "active") => ({
+    uri,
+    name: "Intro",
+    status,
+    startAt: Date.parse("2026-12-10T15:00:00.000Z"),
+    endAt: Date.parse("2026-12-10T15:30:00.000Z"),
+    eventTypeUri: "https://api.calendly.com/event_types/TYPE",
+    updatedAt,
+  });
+
+  it("reads updated_at and the next page token", () => {
+    const parsed = parseScheduledEventList({
+      collection: [
+        {
+          uri: "https://api.calendly.com/scheduled_events/EVT",
+          name: "Intro",
+          status: "canceled",
+          start_time: "2026-12-10T15:00:00.000000Z",
+          end_time: "2026-12-10T15:30:00.000000Z",
+          event_type: "https://api.calendly.com/event_types/TYPE",
+          updated_at: "2026-12-08T18:00:00.000000Z",
+          created_at: "2026-12-01T18:00:00.000000Z",
+        },
+      ],
+      pagination: { next_page_token: "page-2" },
+    });
+    expect(parsed[0]?.updatedAt).toBe(Date.parse("2026-12-08T18:00:00.000Z"));
+    expect(parsed[0]?.status).toBe("canceled");
+    expect(parsePageToken({ pagination: { next_page_token: "page-2" } })).toBe("page-2");
+    expect(parsePageToken({})).toBeNull();
+  });
+
+  it("selects only events newer than the watermark, then advances past a full batch", () => {
+    const events = [event("a", 100), event("b", 200), event("c", 200), event("d", 50)];
+    expect(selectEventsToSync(events, 0).map((row) => row.uri)).toEqual(["a", "b", "c", "d"]);
+    expect(selectEventsToSync(events, 100).map((row) => row.uri)).toEqual(["b", "c"]);
+    const next = advancePollWatermark(100, [200, 200], false);
+    expect(next).toBe(200);
+    expect(selectEventsToSync(events, next)).toEqual([]);
+  });
+
+  it("holds the watermark one millisecond back when the cap splits one timestamp", () => {
+    const next = advancePollWatermark(100, [200], true);
+    expect(next).toBe(199);
+    expect(selectEventsToSync([event("later", 200)], next).map((row) => row.uri)).toEqual(["later"]);
+  });
+
+  it("keeps one copy when the same event is listed as active and canceled", () => {
+    const merged = dedupeEventsByUri([
+      event("evt", 100, "active"),
+      event("evt", 250, "canceled"),
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.status).toBe("canceled");
+    expect(merged[0]?.updatedAt).toBe(250);
+  });
+
+  it("covers two weeks back and 60 days ahead", () => {
+    const now = Date.parse("2026-12-08T15:00:00.000Z");
+    const window = pollStartWindow(now);
+    expect(window.min).toBe(new Date(now - 14 * 86_400_000).toISOString());
+    expect(window.max).toBe(new Date(now + 60 * 86_400_000).toISOString());
   });
 });

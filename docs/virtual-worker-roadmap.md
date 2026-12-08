@@ -2,7 +2,7 @@
 
 Shipped in the Calendly and follow-up call work:
 
-- Calendly API v2 health check, event-type sync, single-use scheduling links, scheduled-event sync, and signed webhooks (`invitee.created`, `invitee.canceled`, `routing_form_submission.created`).
+- Calendly API v2 health check, event-type sync, single-use scheduling links, and a 5-minute poll of scheduled events and cancellations. Signed webhooks (`invitee.created`, `invitee.canceled`, `routing_form_submission.created`) stay available on paid Calendly plans and share the same idempotent booking upsert.
 - Bookings stored on the contact, mirrored onto the built-in calendar when one exists, and followed by a reminder, a no-show check, and a next-morning check-in. Those calls start unapproved.
 - Follow-up queue with approval, quiet hours (8:00–21:00 local), business hours, retry delays, attempt caps, do-not-call, and outcomes. A “wants to meet” outcome drafts an email and a text with a Calendly link.
 - Missed-call and callback rows created from the existing call summary, still unapproved.
