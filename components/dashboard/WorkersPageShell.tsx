@@ -38,7 +38,7 @@ export function WorkersPageShell({
           className={cn(buttonVariants(), "shrink-0 self-stretch sm:self-auto")}
           onClick={() => setCreateOpen(true)}
         >
-          New worker
+          New worker in Studio
         </button>
       </div>
       <WorkersGrid
