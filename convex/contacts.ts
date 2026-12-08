@@ -509,7 +509,17 @@ export const detail = query({
       taskId: Id<"tasks"> | undefined;
     };
 
-    const timeline: (CallEntry | CapturedEntry)[] = [];
+    const timeline: (
+      | CallEntry
+      | CapturedEntry
+      | {
+          interaction: "booking" | "follow_up" | "draft";
+          at: number;
+          id: string;
+          title: string;
+          detail: string;
+        }
+    )[] = [];
 
     for (const log of calls) {
       const at = log.endedAt ?? log.startedAt ?? log.createdAt;
@@ -550,6 +560,48 @@ export const detail = query({
       });
     }
 
+    const bookings = await ctx.db
+      .query("calendlyBookings")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contactId))
+      .collect();
+    for (const booking of bookings) {
+      timeline.push({
+        interaction: "booking",
+        at: booking.startAt,
+        id: booking._id,
+        title: booking.eventName,
+        detail: `${booking.status === "canceled" ? "Canceled" : "Booked"} · ${booking.inviteeEmail}`,
+      });
+    }
+
+    const followUpCalls = await ctx.db
+      .query("followUpCalls")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contactId))
+      .collect();
+    for (const row of followUpCalls) {
+      timeline.push({
+        interaction: "follow_up",
+        at: row.updatedAt,
+        id: row._id,
+        title: `Follow-up call · ${row.reason.replaceAll("_", " ")}`,
+        detail: `${row.status}${row.lastOutcome ? ` · ${row.lastOutcome}` : ""}${row.holdReason ? ` · ${row.holdReason}` : ""}`,
+      });
+    }
+
+    const drafts = await ctx.db
+      .query("outreachDrafts")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contactId))
+      .collect();
+    for (const draft of drafts) {
+      timeline.push({
+        interaction: "draft",
+        at: draft.createdAt,
+        id: draft._id,
+        title: `${draft.channel === "email" ? "Email draft" : "Text draft"} · ${draft.status}`,
+        detail: draft.body.slice(0, 280),
+      });
+    }
+
     timeline.sort((a, b) => b.at - a.at);
 
     return {
@@ -563,6 +615,9 @@ export const detail = query({
         tags: contact.tags ?? [],
         notes: contact.notes?.trim() || null,
         customFields: { ...(contact.customFields ?? {}) },
+        leadScore: contact.leadScore ?? null,
+        leadScoreLabel: contact.leadScoreLabel ?? null,
+        optedOutCalls: contact.optedOutCalls === true,
       },
       timeline,
     };

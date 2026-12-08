@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { verify } from "retell-sdk";
+import { verifyCalendlyWebhookSignature } from "../lib/calendly";
 import { mapRetellToLiveUiPhase } from "./retellCallUi";
 import { normalizedRetellTranscriptFromPayload } from "./retellTranscript";
 import { extractToolResultsFromRetellCall } from "./retellToolPayload";
@@ -331,6 +332,37 @@ http.route({
         headers: { "Content-Type": "text/xml" },
       },
     );
+  }),
+});
+
+/**
+ * Calendly webhooks: invitee.created, invitee.canceled, routing_form_submission.created.
+ * Register https://<deployment>.convex.site/calendly-webhook in Calendly.
+ * Requests are rejected unless CALENDLY_WEBHOOK_SIGNING_KEY verifies the signature.
+ */
+http.route({
+  path: "/calendly-webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const rawBody = await request.text();
+    if (rawBody.length > 100_000) {
+      return new Response("Payload too large", { status: 413 });
+    }
+    const signingKey = process.env.CALENDLY_WEBHOOK_SIGNING_KEY?.trim();
+    if (!signingKey) {
+      return new Response("Webhook signing key is not configured", { status: 401 });
+    }
+    const verified = await verifyCalendlyWebhookSignature({
+      rawBody,
+      header: request.headers.get("calendly-webhook-signature"),
+      signingKey,
+      nowMs: Date.now(),
+    });
+    if (!verified.ok) {
+      return new Response("Invalid signature", { status: 401 });
+    }
+    await ctx.runMutation(internal.calendlyWebhook.ingest, { rawJson: rawBody });
+    return new Response(null, { status: 204 });
   }),
 });
 

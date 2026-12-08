@@ -72,8 +72,9 @@ A run, start to finish:
 | Live demo | `/demo` | A voice worker calls your phone, or you watch a browser run |
 | Dashboard | `/dashboard` | Command box, workers, tasks, needs-review queue, call analytics |
 | CRM | `/dashboard/contacts`, `customers`, `deals`, `inbox` | Contacts, accounts, pipeline, a shared inbox |
-| Automation | `/dashboard/workflows`, `sequences`, `calendars` | Multi-step workflows, follow-up sequences, booking calendars |
+| Automation | `/dashboard/workflows`, `sequences`, `calendars`, `calendly`, `follow-up-calls` | Multi-step workflows, follow-up sequences, booking calendars, Calendly, and the follow-up call queue |
 | Settings | `/dashboard/settings` | Lead stages, custom fields, suggestion guidance, webhooks |
+| Reports | `/dashboard/exec`, `/dashboard/worker-analytics` | Summary charts and the virtual-worker digest (calls, connect rate, bookings) |
 | Public pages | `/f/<form>`, `/book/<calendar>`, `/p/<page>` | Hosted forms, booking pages and landing pages built in the dashboard |
 | HTTP API | `/api/v1/*`, documented at `/docs` | Tasks, workers, captured data, CSV export and import |
 
@@ -86,6 +87,39 @@ A run, start to finish:
 - **Browser tasks:** [Browser Use](https://browser-use.com) Cloud; a self-hosted runner is in `services/browser-use-runner` as an alternative
 - **AI:** Claude (Anthropic), called from Convex actions and the marketing chat route
 - **Email and text:** Resend, Postmark inbound, Twilio or Telnyx (all optional)
+- **Scheduling:** Calendly API v2 (optional personal access token)
+
+## Calendly and follow-up calls
+
+The virtual worker can read Calendly, store bookings, and queue outbound calls. **Nothing dials, texts, or emails unless you turn it on.** New follow-up rows wait for approval. Dialing also requires both of these, and the default for each is off:
+
+1. The workspace switch on **Follow-up calls** (“Allow approved follow-up calls to dial…”).
+2. `FOLLOW_UP_CALLS_ENABLED` set to exactly `1` in the Convex deployment. Unset, empty, and `true` all stay off.
+
+Message drafts (the Calendly link after someone asks to meet) can be approved or rejected in the dashboard. Approving does not send them. `OUTREACH_SEND_ENABLED` is reserved and unused.
+
+### Connect Calendly
+
+Set these on the Convex deployment (names only; `npm run convex:env:push` copies them from `.env.local`):
+
+| Name | Purpose |
+| ---- | ------- |
+| `CALENDLY_API_TOKEN` | Personal access token. Used by Convex actions. |
+| `CALENDLY_WEBHOOK_SIGNING_KEY` | Signing key for the webhook subscription. Requests without a valid signature are rejected. |
+| `FOLLOW_UP_CALLS_ENABLED` | Set to `1` only when approved calls should actually dial. |
+| `OUTREACH_SEND_ENABLED` | Reserved. Leave unset. |
+
+In Calendly, create a webhook subscription pointed at:
+
+`https://<your-deployment>.convex.site/calendly-webhook`
+
+Subscribe to `invitee.created`, `invitee.canceled`, and `routing_form_submission.created`. Paste the signing key into `CALENDLY_WEBHOOK_SIGNING_KEY`. Then open **Dashboard → Calendly**, run **Check connection**, **Use this workspace**, and **Sync event types**.
+
+Calls still use the existing Retell variables (`RETELL_API_KEY`, `RETELL_OUTBOUND_FROM_NUMBER`). The follow-up queue will not create a Retell agent by itself: the voice worker needs an agent id first (run that worker once from the dashboard).
+
+Quiet hours are fixed: no follow-up dials before 8:00 or at/after 21:00 in the workspace time zone, and business hours can only make that window shorter. A contact marked do-not-call, or tagged `dnc` / `do-not-call`, is skipped. Each row stops after its attempt cap (3 by default, 5 at most).
+
+What is not built yet is listed in [docs/virtual-worker-roadmap.md](docs/virtual-worker-roadmap.md).
 
 ## Run it locally
 

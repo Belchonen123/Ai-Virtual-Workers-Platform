@@ -192,6 +192,12 @@ export const upsertStructuredTaskExtract = internalMutation({
           fields: args.structuredFields,
         },
       });
+      await ctx.scheduler.runAfter(0, internal.followUpCalls.enqueueFromCallDisposition, {
+        taskId: args.taskId,
+        contactId: effectiveContactId,
+        disposition: args.disposition,
+        summary: args.extractionSummary.slice(0, 500),
+      });
     }
 
     return rowId;
