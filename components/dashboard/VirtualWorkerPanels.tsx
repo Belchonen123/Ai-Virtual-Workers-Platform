@@ -61,7 +61,7 @@ export function CalendlyStudio({ webhookUrl }: { webhookUrl: string }) {
       <div className="space-y-1">
         <h1 className="text-lg font-semibold tracking-tight text-foreground md:text-xl">Calendly</h1>
         <p className="max-w-2xl text-sm leading-snug text-muted-foreground">
-          Connect a Calendly personal access token, sync event types, and store bookings from webhooks. Single-use links are created here. Nothing is emailed until you approve a draft on Follow-up calls.
+          Connect a Calendly personal access token. Bookings are pulled every 5 minutes after you claim this workspace, which works on a free Calendly plan. Webhooks are optional and need a paid plan. Single-use links are created here. Nothing is emailed until you approve a draft on Follow-up calls.
         </p>
       </div>
 
@@ -76,7 +76,7 @@ export function CalendlyStudio({ webhookUrl }: { webhookUrl: string }) {
           </Button>
           <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void run("claim", async () => {
             await claim({});
-            return "This workspace will receive Calendly webhooks.";
+            return "This workspace will be polled every 5 minutes. Webhooks stay optional.";
           })}>
             Use this workspace
           </Button>
@@ -91,11 +91,14 @@ export function CalendlyStudio({ webhookUrl }: { webhookUrl: string }) {
           </Button>
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          Webhook URL to register in Calendly:{" "}
-          <span className="font-mono text-foreground">{webhookUrl || "https://<your-deployment>.convex.site/calendly-webhook"}</span>
+          {settings?.calendlyPollAt
+            ? `Last sync ${formatWhen(settings.calendlyPollAt)} · ${settings.calendlyPollStatus ?? "ok"}. ${settings.calendlyPollDetail ?? ""}`
+            : "No poll yet. Claim this workspace and the worker checks Calendly every 5 minutes for new bookings and cancellations."}
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Subscribe to invitee.created, invitee.canceled, and routing_form_submission.created. Set CALENDLY_WEBHOOK_SIGNING_KEY to the signing key Calendly shows. Unsigned requests are rejected.
+        <p className="mt-3 text-sm text-muted-foreground">
+          Webhooks are optional. A paid Calendly plan can also push to{" "}
+          <span className="font-mono text-foreground">{webhookUrl || "https://<your-deployment>.convex.site/calendly-webhook"}</span>
+          . Subscribe to invitee.created, invitee.canceled, and routing_form_submission.created, and set CALENDLY_WEBHOOK_SIGNING_KEY. Unsigned requests are rejected. Routing form submissions are not included in the poll.
         </p>
       </section>
 

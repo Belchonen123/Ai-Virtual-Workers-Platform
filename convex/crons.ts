@@ -40,6 +40,12 @@ crons.interval(
   internal.followUpCalls.sweepBookings,
 );
 
+crons.interval(
+  "poll Calendly scheduled events",
+  { minutes: 5 },
+  internal.calendlyActions.pollScheduledEvents,
+);
+
 crons.daily(
   "virtual worker daily digest",
   { hourUTC: 12, minuteUTC: 5 },

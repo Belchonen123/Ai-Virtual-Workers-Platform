@@ -883,6 +883,12 @@ export default defineSchema({
     defaultWorkerId: v.optional(v.id("workers")),
     personaName: v.string(),
     playbook: v.string(),
+    /** Newest Calendly event updated_at already stored by the poll. */
+    calendlyPollWatermarkMs: v.optional(v.number()),
+    calendlyPollAt: v.optional(v.number()),
+    /** ok | error */
+    calendlyPollStatus: v.optional(v.string()),
+    calendlyPollDetail: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_workspaceId", ["workspaceId"]),
 

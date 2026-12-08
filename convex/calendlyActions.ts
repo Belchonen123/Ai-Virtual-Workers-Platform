@@ -2,13 +2,22 @@ import { v } from "convex/values";
 import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import {
+  advancePollWatermark,
   calendlyRequest,
+  dedupeEventsByUri,
   parseCurrentUser,
   parseEventTypes,
   parseInviteeList,
+  parsePageToken,
   parseScheduledEventList,
   parseSchedulingLink,
+  POLL_EVENT_CAP,
+  POLL_MAX_PAGES,
+  pollStartWindow,
+  selectEventsToSync,
   singleUseLinkBody,
+  type ScheduledEventSummary,
+  type CalendlyInvitee,
 } from "../lib/calendly";
 import { meetingOfferCopy } from "../lib/follow-up-call";
 
@@ -68,8 +77,8 @@ export const checkCalendlySetup = action({
     );
     const eventTypeCount = types.ok ? parseEventTypes(types.json).length : null;
     const signing = hasSigningKey
-      ? "Webhook signature checks are on."
-      : "CALENDLY_WEBHOOK_SIGNING_KEY is not set, so webhooks will be rejected.";
+      ? "Webhook signature checks are on. Paid Calendly plans can also push webhooks."
+      : "No webhook signing key. Bookings still arrive from the 5-minute poll after this workspace is claimed. Webhooks are optional and need a paid Calendly plan.";
     return {
       ...base,
       ready: true,
@@ -141,27 +150,203 @@ export const syncScheduledEvents = action({
     if (!me.ok) throw new Error(me.message);
     const user = parseCurrentUser(me.json);
     if (!user) throw new Error("Calendly account payload was not usable.");
-    const min = new Date(Date.now() - 7 * 86_400_000).toISOString();
-    const max = new Date(Date.now() + 60 * 86_400_000).toISOString();
-    const events = await calendlyRequest(
-      apiToken,
-      `/scheduled_events?user=${encodeURIComponent(user.uri)}&min_start_time=${encodeURIComponent(min)}&max_start_time=${encodeURIComponent(max)}&count=25`,
-    );
-    if (!events.ok) throw new Error(events.message);
     const workspaceId = await ctx.runMutation(internal.calendly.currentWorkspaceForAction, {});
+    const cursor = await ctx.runQuery(internal.calendly.pollTargetForWorkspace, { workspaceId });
+    const result = await pullChangedInvitees(apiToken, user.uri, cursor.watermarkMs);
     let stored = 0;
-    for (const event of parseScheduledEventList(events.json)) {
-      const uuid = event.uri.split("/").pop();
-      if (!uuid) continue;
-      const invitees = await calendlyRequest(apiToken, `/scheduled_events/${encodeURIComponent(uuid)}/invitees?count=10`);
-      if (!invitees.ok) continue;
-      const parsed = parseInviteeList(invitees.json, event);
-      if (parsed.length === 0) continue;
-      stored += await ctx.runMutation(internal.calendly.upsertInvitees, { workspaceId, invitees: parsed });
+    if (result.invitees.length > 0) {
+      stored = await ctx.runMutation(internal.calendly.upsertInvitees, {
+        workspaceId,
+        invitees: result.invitees,
+      });
     }
+    const watermarkMs = advancePollWatermark(
+      cursor.watermarkMs,
+      result.processedUpdatedAt,
+      result.deferredSameStamp,
+    );
+    await ctx.runMutation(internal.calendly.recordPollResult, {
+      workspaceId,
+      watermarkMs,
+      status: "ok",
+      detail: syncDetail(stored, result.deferred, result.truncated),
+    });
     return { stored };
   },
 });
+
+/**
+ * Free Calendly plans cannot subscribe to webhooks. This poll lists active and
+ * canceled events and stores them through the same upsert as the webhook.
+ * No claimed workspace, or no token, returns without writing and without throwing.
+ */
+export const pollScheduledEvents = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ skipped: boolean; stored: number; detail: string }> => {
+    const apiToken = token();
+    if (!apiToken) return { skipped: true, stored: 0, detail: "no_token" };
+    const target = await ctx.runQuery(internal.calendly.pollTarget, {});
+    if (!target) return { skipped: true, stored: 0, detail: "no_workspace" };
+    try {
+      const me = await calendlyRequest(apiToken, "/users/me");
+      if (!me.ok) {
+        await ctx.runMutation(internal.calendly.recordPollResult, {
+          workspaceId: target.workspaceId,
+          watermarkMs: target.watermarkMs,
+          status: "error",
+          detail: me.message,
+        });
+        return { skipped: false, stored: 0, detail: me.message };
+      }
+      const user = parseCurrentUser(me.json);
+      if (!user) {
+        const detail = "Calendly account payload was not usable.";
+        await ctx.runMutation(internal.calendly.recordPollResult, {
+          workspaceId: target.workspaceId,
+          watermarkMs: target.watermarkMs,
+          status: "error",
+          detail,
+        });
+        return { skipped: false, stored: 0, detail };
+      }
+      const result = await pullChangedInvitees(apiToken, user.uri, target.watermarkMs);
+      let stored = 0;
+      if (result.invitees.length > 0) {
+        stored = await ctx.runMutation(internal.calendly.upsertInvitees, {
+          workspaceId: target.workspaceId,
+          invitees: result.invitees,
+        });
+      }
+      const watermarkMs = advancePollWatermark(
+        target.watermarkMs,
+        result.processedUpdatedAt,
+        result.deferredSameStamp,
+      );
+      const detail = syncDetail(stored, result.deferred, result.truncated);
+      await ctx.runMutation(internal.calendly.recordPollResult, {
+        workspaceId: target.workspaceId,
+        watermarkMs,
+        status: "ok",
+        detail,
+      });
+      return { skipped: false, stored, detail };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "Calendly poll failed.";
+      await ctx.runMutation(internal.calendly.recordPollResult, {
+        workspaceId: target.workspaceId,
+        watermarkMs: target.watermarkMs,
+        status: "error",
+        detail: detail.slice(0, 300),
+      });
+      return { skipped: false, stored: 0, detail };
+    }
+  },
+});
+
+function syncDetail(stored: number, deferred: number, truncated: boolean): string {
+  const extra = [
+    deferred > 0 ? `${deferred} newer events wait for the next poll` : "",
+    truncated ? "the list was longer than this run read" : "",
+  ].filter(Boolean);
+  const tail = extra.length > 0 ? ` ${extra.join("; ")}.` : "";
+  return `Stored ${stored} invitees.${tail}`;
+}
+
+async function pullChangedInvitees(
+  apiToken: string,
+  userUri: string,
+  watermarkMs: number,
+): Promise<{
+  invitees: ReturnType<typeof parseInviteeList>;
+  processedUpdatedAt: number[];
+  deferred: number;
+  deferredSameStamp: boolean;
+  truncated: boolean;
+}> {
+  const window = pollStartWindow(Date.now());
+  const listed: ScheduledEventSummary[] = [];
+  let truncated = false;
+  for (const status of ["active", "canceled"] as const) {
+    const page = await listEvents(apiToken, userUri, status, window.min, window.max);
+    listed.push(...page.events);
+    if (page.truncated) truncated = true;
+  }
+  const pending = selectEventsToSync(dedupeEventsByUri(listed), watermarkMs).sort(
+    (a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0),
+  );
+  const batch = pending.slice(0, POLL_EVENT_CAP);
+  const invitees: CalendlyInvitee[] = [];
+  const processedUpdatedAt: number[] = [];
+  let fetched = 0;
+  for (const event of batch) {
+    const loaded = await fetchInvitees(apiToken, event);
+    if (loaded === null) break;
+    invitees.push(...loaded);
+    if (event.updatedAt !== null) processedUpdatedAt.push(event.updatedAt);
+    fetched += 1;
+  }
+  const lastProcessed = fetched > 0 ? batch[fetched - 1] : undefined;
+  const deferredSameStamp = Boolean(
+    lastProcessed?.updatedAt != null &&
+      pending.slice(fetched).some((event) => event.updatedAt === lastProcessed.updatedAt),
+  );
+  return {
+    invitees,
+    processedUpdatedAt,
+    deferred: pending.length - fetched,
+    deferredSameStamp,
+    truncated,
+  };
+}
+
+async function listEvents(
+  apiToken: string,
+  userUri: string,
+  status: "active" | "canceled",
+  min: string,
+  max: string,
+): Promise<{ events: ScheduledEventSummary[]; truncated: boolean }> {
+  const events: ScheduledEventSummary[] = [];
+  let pageToken: string | null = null;
+  for (let page = 0; page < POLL_MAX_PAGES; page++) {
+    const params = new URLSearchParams({
+      user: userUri,
+      status,
+      min_start_time: min,
+      max_start_time: max,
+      count: "50",
+      sort: "start_time:asc",
+    });
+    if (pageToken) params.set("page_token", pageToken);
+    const response = await calendlyRequest(apiToken, `/scheduled_events?${params.toString()}`);
+    if (!response.ok) throw new Error(response.message);
+    events.push(...parseScheduledEventList(response.json));
+    pageToken = parsePageToken(response.json);
+    if (!pageToken) return { events, truncated: false };
+  }
+  return { events, truncated: true };
+}
+
+async function fetchInvitees(
+  apiToken: string,
+  event: ScheduledEventSummary,
+): Promise<ReturnType<typeof parseInviteeList> | null> {
+  const uuid = event.uri.split("/").pop();
+  if (!uuid) return [];
+  const first = await calendlyRequest(
+    apiToken,
+    `/scheduled_events/${encodeURIComponent(uuid)}/invitees?count=20`,
+  );
+  if (!first.ok) return null;
+  const listed = parseInviteeList(first.json, event);
+  if (listed.length > 0 || event.status !== "canceled") return listed;
+  const canceled = await calendlyRequest(
+    apiToken,
+    `/scheduled_events/${encodeURIComponent(uuid)}/invitees?status=canceled&count=20`,
+  );
+  if (!canceled.ok) return null;
+  return parseInviteeList(canceled.json, event);
+}
 
 /** Writes email and SMS drafts for a person who asked to meet. Does not send them. */
 export const createSchedulingOffer = internalAction({

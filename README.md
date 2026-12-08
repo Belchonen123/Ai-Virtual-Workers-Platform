@@ -105,15 +105,17 @@ Set these on the Convex deployment (names only; `npm run convex:env:push` copies
 | Name | Purpose |
 | ---- | ------- |
 | `CALENDLY_API_TOKEN` | Personal access token. Used by Convex actions. |
-| `CALENDLY_WEBHOOK_SIGNING_KEY` | Signing key for the webhook subscription. Requests without a valid signature are rejected. |
+| `CALENDLY_WEBHOOK_SIGNING_KEY` | Optional. Signing key for a webhook subscription. Paid Calendly plans only. Requests without a valid signature are rejected. |
 | `FOLLOW_UP_CALLS_ENABLED` | Set to `1` only when approved calls should actually dial. |
 | `OUTREACH_SEND_ENABLED` | Reserved. Leave unset. |
 
-In Calendly, create a webhook subscription pointed at:
+In Calendly, webhooks require a paid plan. A free plan does not need one. After **Check connection** and **Use this workspace**, a Convex job polls scheduled events and cancellations every 5 minutes and stores them through the same booking path as a webhook, so the two never create two copies of one invitee. The Calendly page shows the last poll time and status.
+
+A paid plan can also subscribe a webhook to:
 
 `https://<your-deployment>.convex.site/calendly-webhook`
 
-Subscribe to `invitee.created`, `invitee.canceled`, and `routing_form_submission.created`. Paste the signing key into `CALENDLY_WEBHOOK_SIGNING_KEY`. Then open **Dashboard → Calendly**, run **Check connection**, **Use this workspace**, and **Sync event types**.
+Subscribe to `invitee.created`, `invitee.canceled`, and `routing_form_submission.created`. Paste the signing key into `CALENDLY_WEBHOOK_SIGNING_KEY`. Routing form submissions are delivered only by that webhook; the poll covers bookings and cancellations. Then open **Dashboard → Calendly**, run **Check connection**, **Use this workspace**, and **Sync event types**.
 
 Calls still use the existing Retell variables (`RETELL_API_KEY`, `RETELL_OUTBOUND_FROM_NUMBER`). The follow-up queue will not create a Retell agent by itself: the voice worker needs an agent id first (run that worker once from the dashboard).
 
